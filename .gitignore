@@ -1,6 +1,8 @@
 # Node dependencies
 node_modules/
 dist/
+# npm packages built by scripts/pack-release.sh
+release/
 
 # Credentials / Tokens
 credentials.json
