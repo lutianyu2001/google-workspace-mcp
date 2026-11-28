@@ -21,6 +21,7 @@ import {
   collectToolsWhileRegistering,
   installCachedToolsListHandler,
 } from './cachedToolsList.js';
+import { checkStartupCredentials, describePlaceholderCredentials } from './auth.js';
 import { initializeGoogleClient } from './clients.js';
 import { parseEnabledToolGroups, registerAllTools } from './tools/index.js';
 import { wrapServerForRemote } from './remoteWrapper.js';
@@ -109,6 +110,22 @@ if (isRemote) {
   );
   if (missing.length > 0) {
     logger.error(`FATAL: Missing required env vars for httpStream mode: ${missing.join(', ')}`);
+    process.exit(1);
+  }
+  const placeholder = describePlaceholderCredentials(
+    process.env.GOOGLE_CLIENT_ID,
+    process.env.GOOGLE_CLIENT_SECRET
+  );
+  if (placeholder) {
+    logger.error(`FATAL: ${placeholder}`);
+    process.exit(1);
+  }
+} else {
+  // Without any credentials every tool call would fail, so say why and stop
+  // here rather than start a server that can do nothing.
+  const problem = checkStartupCredentials();
+  if (problem) {
+    logger.error(`FATAL: ${problem}`);
     process.exit(1);
   }
 }
@@ -249,6 +266,10 @@ try {
     // missing saved token sent authorize() into the interactive browser flow,
     // which blocks on a local callback server and hangs startup indefinitely.
     // Either way the client saw "server exited" instead of a handshake.
+    // (A server with no credentials at all, or with the docs' placeholder
+    // client, is stopped on purpose by checkStartupCredentials() above, with a
+    // message saying what to set; what is deferred here is the rest: an
+    // unauthorized or unusable client.)
     //
     // Tools already resolve the client lazily (getDocsClient() and friends call
     // initializeGoogleClient() per request and raise a UserError when it fails),

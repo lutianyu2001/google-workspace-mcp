@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
+  checkStartupCredentials,
   createStoredTokenPayload,
   describeMissingCredentials,
+  describePlaceholderCredentials,
   extractClientSecrets,
   sanitizeStoredTokenCredentials,
 } from './auth.js';
@@ -129,5 +131,65 @@ describe('credentials.json shape validation (issue #57)', () => {
   it('does not crash on null or a non-object', () => {
     expect(() => extractClientSecrets(null, CREDS)).toThrow(/no "installed" or "web" section/);
     expect(() => extractClientSecrets('nonsense', CREDS)).toThrow(/no "installed" or "web"/);
+  });
+});
+
+describe('placeholder OAuth client', () => {
+  it('names each variable still holding the example value', () => {
+    const both = describePlaceholderCredentials('your-client-id', 'your-client-secret');
+    expect(both).toContain('GOOGLE_CLIENT_ID="your-client-id"');
+    expect(both).toContain('GOOGLE_CLIENT_SECRET="your-client-secret"');
+
+    const idOnly = describePlaceholderCredentials('your-client-id', 'real-secret');
+    expect(idOnly).toContain('GOOGLE_CLIENT_ID');
+    expect(idOnly).not.toContain('GOOGLE_CLIENT_SECRET');
+
+    const secretOnly = describePlaceholderCredentials(undefined, ' your-client-secret ');
+    expect(secretOnly).toContain('GOOGLE_CLIENT_SECRET');
+  });
+
+  it('accepts real values', () => {
+    expect(describePlaceholderCredentials('123.apps.googleusercontent.com', 'GOCSPX-x')).toBeNull();
+    expect(describePlaceholderCredentials(undefined, undefined)).toBeNull();
+  });
+});
+
+describe('startup credentials check', () => {
+  const CREDS = '/nowhere/credentials.json';
+  const noFile = () => false;
+  const hasFile = (p: string) => p === CREDS;
+
+  it('fails when nothing is configured', () => {
+    expect(checkStartupCredentials({}, CREDS, noFile)).toContain('No OAuth credentials found');
+  });
+
+  it('fails on a half-configured environment without credentials.json', () => {
+    expect(checkStartupCredentials({ GOOGLE_CLIENT_ID: 'id' }, CREDS, noFile)).toContain(
+      'GOOGLE_CLIENT_SECRET is not'
+    );
+  });
+
+  it('treats empty variables as unset', () => {
+    const env = { GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: '' };
+    expect(checkStartupCredentials(env, CREDS, noFile)).toContain('No OAuth credentials found');
+  });
+
+  it('fails on the placeholder client even when other credentials exist', () => {
+    const env = {
+      GOOGLE_CLIENT_ID: 'your-client-id',
+      GOOGLE_CLIENT_SECRET: 'your-client-secret',
+      SERVICE_ACCOUNT_PATH: '/keys/sa.json',
+    };
+    expect(checkStartupCredentials(env, CREDS, hasFile)).toContain('example value');
+  });
+
+  it('passes with any one source of credentials', () => {
+    expect(
+      checkStartupCredentials({ GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 's' }, CREDS, noFile)
+    ).toBeNull();
+    expect(checkStartupCredentials({}, CREDS, hasFile)).toBeNull();
+    expect(
+      checkStartupCredentials({ SERVICE_ACCOUNT_PATH: '/keys/sa.json' }, CREDS, noFile)
+    ).toBeNull();
   });
 });

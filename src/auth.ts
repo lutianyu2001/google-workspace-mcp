@@ -3,6 +3,7 @@ import { google } from 'googleapis';
 import { OAuth2Client } from 'google-auth-library';
 import { JWT } from 'google-auth-library';
 import * as fs from 'fs/promises';
+import { existsSync } from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import * as http from 'http';
@@ -136,6 +137,62 @@ export function describeMissingCredentials(
   );
 }
 
+/** The example values the README and CONTRIBUTING.md show for the OAuth client. */
+export const PLACEHOLDER_CLIENT_ID = 'your-client-id';
+export const PLACEHOLDER_CLIENT_SECRET = 'your-client-secret';
+
+/**
+ * Returns an error message when GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET still
+ * holds the example value copied from the docs, or null when neither does.
+ *
+ * Google answers such a client with a bare "invalid_client" page in the browser,
+ * which does not say that the configuration was never filled in.
+ */
+export function describePlaceholderCredentials(envId?: string, envSecret?: string): string | null {
+  const placeholders: string[] = [];
+  if (envId?.trim() === PLACEHOLDER_CLIENT_ID) {
+    placeholders.push(`GOOGLE_CLIENT_ID="${PLACEHOLDER_CLIENT_ID}"`);
+  }
+  if (envSecret?.trim() === PLACEHOLDER_CLIENT_SECRET) {
+    placeholders.push(`GOOGLE_CLIENT_SECRET="${PLACEHOLDER_CLIENT_SECRET}"`);
+  }
+  if (placeholders.length === 0) return null;
+  return (
+    `${placeholders.join(' and ')} ${placeholders.length > 1 ? 'are' : 'is'} still the ` +
+    `example value${placeholders.length > 1 ? 's' : ''} from the setup instructions. Replace ` +
+    `${placeholders.length > 1 ? 'them' : 'it'} with the Client ID and Client Secret of your own ` +
+    'OAuth client (Google Cloud Console -> APIs & Services -> Credentials), in the "env" block of ' +
+    'your MCP client config or in your shell.'
+  );
+}
+
+/**
+ * Checks, before the server starts in stdio mode, that it has some way to
+ * authorize with Google, and returns an error message when it has none (or when
+ * the OAuth client is still the docs' placeholder), or null when it can start.
+ *
+ * Any one of these is enough: SERVICE_ACCOUNT_PATH, both GOOGLE_CLIENT_ID and
+ * GOOGLE_CLIENT_SECRET, or a credentials.json file at credentialsPath. Whether
+ * those credentials actually work is left to authorize().
+ */
+export function checkStartupCredentials(
+  env: NodeJS.ProcessEnv = process.env,
+  credentialsPath: string = CREDENTIALS_PATH,
+  fileExists: (p: string) => boolean = existsSync
+): string | null {
+  const envId = env.GOOGLE_CLIENT_ID;
+  const envSecret = env.GOOGLE_CLIENT_SECRET;
+
+  const placeholder = describePlaceholderCredentials(envId, envSecret);
+  if (placeholder) return placeholder;
+
+  if (env.SERVICE_ACCOUNT_PATH) return null;
+  if (envId && envSecret) return null;
+  if (fileExists(credentialsPath)) return null;
+
+  return describeMissingCredentials(credentialsPath, envId, envSecret);
+}
+
 async function loadClientSecrets(): Promise<{
   client_id: string;
   client_secret: string;
@@ -143,6 +200,10 @@ async function loadClientSecrets(): Promise<{
   // 1. Environment variables
   const envId = process.env.GOOGLE_CLIENT_ID;
   const envSecret = process.env.GOOGLE_CLIENT_SECRET;
+  const placeholder = describePlaceholderCredentials(envId, envSecret);
+  if (placeholder) {
+    throw new Error(placeholder);
+  }
   if (envId && envSecret) {
     return { client_id: envId, client_secret: envSecret };
   }

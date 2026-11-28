@@ -521,6 +521,9 @@ Without `GOOGLE_MCP_PROFILE`, behavior is unchanged.
 
 - **Server won't start:**
   - Verify `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set in the `env` block of your MCP config.
+  - The server exits at startup, with a `FATAL:` message on stderr, when it finds no credentials at all (neither both
+    variables, nor `SERVICE_ACCOUNT_PATH`, nor a `credentials.json`), or when the variables still hold the example
+    values `your-client-id` / `your-client-secret`. Replace them with your own OAuth client's ID and secret.
   - Try running manually: `npx @a-bonus/google-docs-mcp` and check stderr for errors.
 - **Authorization errors:**
   - Ensure Docs, Sheets, Drive, Gmail, and Calendar APIs are enabled in Google Cloud Console.
