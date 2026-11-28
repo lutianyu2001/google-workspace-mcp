@@ -10,6 +10,7 @@ import * as http from 'http';
 import { fileURLToPath } from 'url';
 import * as crypto from 'crypto';
 import { logger } from './logger.js';
+import { canPrompt, promptForCallbackCode } from './authPrompt.js';
 
 // ---------------------------------------------------------------------------
 // Paths
@@ -348,7 +349,13 @@ async function saveCredentials(client: OAuth2Client): Promise<void> {
 // Interactive OAuth browser flow
 // ---------------------------------------------------------------------------
 
-async function authenticate(): Promise<OAuth2Client> {
+/**
+ * Runs the OAuth flow: prints the authorization URL and waits for the code on a
+ * loopback callback server. With `interactive`, the user may instead paste the
+ * address the browser ended on (for a browser on another device; see
+ * authPrompt.ts) and copy the URL with c.
+ */
+async function authenticate(interactive = false): Promise<OAuth2Client> {
   const { client_secret, client_id } = await loadClientSecrets();
 
   // Start a temporary local server to receive the OAuth callback
@@ -374,15 +381,23 @@ async function authenticate(): Promise<OAuth2Client> {
     state,
   });
 
-  logger.info('Authorize this app by visiting this url:', authorizeUrl);
-
   const AUTH_TIMEOUT_MS = 5 * 60 * 1000;
-  const timeout = setTimeout(() => {
-    server.close();
-  }, AUTH_TIMEOUT_MS);
+  let timeout: NodeJS.Timeout | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    timeout = setTimeout(
+      () =>
+        reject(
+          new Error(
+            `No authorization arrived within ${AUTH_TIMEOUT_MS / 60_000} minutes. ` +
+              'Run the auth command again.'
+          )
+        ),
+      AUTH_TIMEOUT_MS
+    );
+  });
 
   // Wait for the OAuth callback
-  const code = await new Promise<string>((resolve, reject) => {
+  const callback = new Promise<string>((resolve, reject) => {
     server.on('request', (req, res) => {
       const url = new URL(req.url!, `http://localhost:${port}`);
       const authCode = url.searchParams.get('code');
@@ -392,8 +407,6 @@ async function authenticate(): Promise<OAuth2Client> {
         res.writeHead(200, { 'Content-Type': 'text/html' });
         res.end('<h1>Authorization failed</h1><p>You can close this tab.</p>');
         reject(new Error(`Authorization error: ${error}`));
-        clearTimeout(timeout);
-        server.close();
         return;
       }
 
@@ -408,11 +421,28 @@ async function authenticate(): Promise<OAuth2Client> {
         res.writeHead(200, { 'Content-Type': 'text/html' });
         res.end('<h1>Authorization successful!</h1><p>You can close this tab.</p>');
         resolve(authCode);
-        clearTimeout(timeout);
-        server.close();
       }
     });
   });
+
+  const sources = [callback, expired];
+  const stopPrompt = new AbortController();
+  if (interactive) {
+    sources.push(
+      promptForCallbackCode({ authorizeUrl, redirectUri, state, signal: stopPrompt.signal })
+    );
+  } else {
+    logger.info('Authorize this app by visiting this url:', authorizeUrl);
+  }
+
+  let code: string;
+  try {
+    code = await Promise.race(sources);
+  } finally {
+    clearTimeout(timeout);
+    stopPrompt.abort();
+    server.close();
+  }
 
   const { tokens } = await oAuth2Client.getToken(code);
   oAuth2Client.setCredentials(tokens);
@@ -464,5 +494,5 @@ export async function authorize(): Promise<OAuth2Client | JWT> {
  * Used by the `auth` CLI subcommand to let users (re-)authorize.
  */
 export async function runAuthFlow(): Promise<void> {
-  await authenticate();
+  await authenticate(canPrompt());
 }

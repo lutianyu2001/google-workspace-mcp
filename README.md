@@ -29,7 +29,9 @@ GOOGLE_CLIENT_SECRET="your-client-secret" \
 npx -y @a-bonus/google-docs-mcp auth
 ```
 
-This opens your browser for Google authorization. After you approve, the refresh token is saved to `~/.config/google-docs-mcp/token.json`.
+This prints a URL for Google authorization (press `c` to copy it to your clipboard over OSC 52). After you approve, the refresh token is saved to `~/.config/google-docs-mcp/token.json`.
+
+**On a headless server or over SSH**, open the URL in a browser on any other device. After you approve, the browser goes to a `http://localhost:<port>/?...` page that will not load there; copy that full address from the address bar, paste it into the terminal running `auth` and press Enter.
 
 ### 3. Add to Your MCP Client
 
