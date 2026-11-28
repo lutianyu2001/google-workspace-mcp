@@ -5,8 +5,8 @@
 // Single entry point for the Google Docs MCP Server.
 //
 // Usage:
-//   @a-bonus/google-docs-mcp          Start the MCP server (default)
-//   @a-bonus/google-docs-mcp auth     Run the interactive OAuth flow
+//   @tianyulu/google-workspace-mcp          Start the MCP server (default)
+//   @tianyulu/google-workspace-mcp auth     Run the interactive OAuth flow
 //
 // Remote mode (env vars):
 //   MCP_TRANSPORT=httpStream           Use Streamable HTTP instead of stdio
@@ -279,7 +279,7 @@ try {
       logger.error(
         `Google authorization is not available yet: ${authError?.message || authError} ` +
           'The server is running and will answer initialize and tools/list; individual tool ' +
-          'calls will fail until authorization succeeds. Run `npx @a-bonus/google-docs-mcp auth` ' +
+          'calls will fail until authorization succeeds. Run `npx @tianyulu/google-workspace-mcp auth` ' +
           'to complete the OAuth flow.'
       );
     });

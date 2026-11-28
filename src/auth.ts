@@ -134,7 +134,7 @@ export function describeMissingCredentials(
   return (
     'No OAuth credentials found. Either set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, ' +
     `or download your OAuth client JSON from the Google Cloud Console and save it as ${credentialsPath}. ` +
-    'Then run `npx @a-bonus/google-docs-mcp auth` to authorize.'
+    'Then run `npx @tianyulu/google-workspace-mcp auth` to authorize.'
   );
 }
 

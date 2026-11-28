@@ -26,7 +26,7 @@ Connect Claude Desktop, Cursor, or any MCP client to your Google Docs, Google Sh
 ```bash
 GOOGLE_CLIENT_ID="your-client-id" \
 GOOGLE_CLIENT_SECRET="your-client-secret" \
-npx -y @a-bonus/google-docs-mcp auth
+npx -y @tianyulu/google-workspace-mcp auth
 ```
 
 This prints a URL for Google authorization (press `c` to copy it to your clipboard over OSC 52). After you approve, the refresh token is saved to `~/.config/google-docs-mcp/token.json`.
@@ -42,7 +42,7 @@ This prints a URL for Google authorization (press `c` to copy it to your clipboa
   "mcpServers": {
     "google-docs": {
       "command": "npx",
-      "args": ["-y", "@a-bonus/google-docs-mcp"],
+      "args": ["-y", "@tianyulu/google-workspace-mcp"],
       "env": {
         "GOOGLE_CLIENT_ID": "your-client-id",
         "GOOGLE_CLIENT_SECRET": "your-client-secret"
@@ -335,7 +335,7 @@ The repository includes an opt-in live integration test for `cloneTable` against
 Requirements:
 
 - valid `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`
-- an authorized token already stored via `npx -y @a-bonus/google-docs-mcp auth`
+- an authorized token already stored via `npx -y @tianyulu/google-workspace-mcp auth`
 
 Run it with:
 
@@ -423,7 +423,7 @@ Merging changes to `main` does **not** automatically update your Cloud Run servi
 - **New features** — redeploy at your convenience
 - **Breaking changes** — check the release notes before redeploying
 
-You can check your current version against the latest release on the [releases page](https://github.com/a-bonus/google-docs-mcp/releases).
+You can check your current version against the latest release on the [releases page](https://github.com/lutianyu2001/google-workspace-mcp/releases).
 
 ---
 
@@ -452,7 +452,7 @@ For Google Workspace with domain-wide delegation:
   "mcpServers": {
     "google-docs": {
       "command": "npx",
-      "args": ["-y", "@a-bonus/google-docs-mcp"],
+      "args": ["-y", "@tianyulu/google-workspace-mcp"],
       "env": {
         "SERVICE_ACCOUNT_PATH": "/path/to/service-account-key.json",
         "GOOGLE_IMPERSONATE_USER": "user@yourdomain.com"
@@ -479,7 +479,7 @@ Set `GOOGLE_MCP_PROFILE` to store tokens in a profile-specific subdirectory. Thi
   "mcpServers": {
     "google-docs": {
       "command": "npx",
-      "args": ["-y", "@a-bonus/google-docs-mcp"],
+      "args": ["-y", "@tianyulu/google-workspace-mcp"],
       "env": {
         "GOOGLE_CLIENT_ID": "...",
         "GOOGLE_CLIENT_SECRET": "...",
@@ -526,11 +526,11 @@ Without `GOOGLE_MCP_PROFILE`, behavior is unchanged.
   - The server exits at startup, with a `FATAL:` message on stderr, when it finds no credentials at all (neither both
     variables, nor `SERVICE_ACCOUNT_PATH`, nor a `credentials.json`), or when the variables still hold the example
     values `your-client-id` / `your-client-secret`. Replace them with your own OAuth client's ID and secret.
-  - Try running manually: `npx @a-bonus/google-docs-mcp` and check stderr for errors.
+  - Try running manually: `npx @tianyulu/google-workspace-mcp` and check stderr for errors.
 - **Authorization errors:**
   - Ensure Docs, Sheets, Drive, Gmail, and Calendar APIs are enabled in Google Cloud Console.
   - Confirm your email is listed as a Test User on the OAuth consent screen and that all required scopes (Docs, Sheets, Drive, `gmail.modify`, `calendar.events`) are added to the consent screen.
-  - Re-authorize: `npx @a-bonus/google-docs-mcp auth`
+  - Re-authorize: `npx @tianyulu/google-workspace-mcp auth`
   - Delete `~/.config/google-docs-mcp/token.json` and re-authorize if upgrading — Gmail and Calendar scopes were added in later versions, so existing tokens must be refreshed.
   - Remote (Cloud Run) users must sign out and sign back in from their MCP client so Google reissues consent with the new scope list.
 - **Tab errors:**
