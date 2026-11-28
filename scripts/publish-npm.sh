@@ -9,6 +9,8 @@
 set -euo pipefail
 
 tarball=${1:?usage: scripts/publish-npm.sh TARBALL}
+# npm reads a/b.tgz as the GitHub repository a/b.tgz (npm 11.11.0): give it a path it reads as a file.
+case $tarball in /* | ./* | ../*) ;; *) tarball=./$tarball ;; esac
 manifest=$(tar -xOzf "$tarball" package/package.json)
 name=$(node -e 'console.log(JSON.parse(process.argv[1]).name)' "$manifest")
 version=$(node -e 'console.log(JSON.parse(process.argv[1]).version)' "$manifest")
