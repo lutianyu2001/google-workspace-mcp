@@ -1,0 +1,38 @@
+# CI of a Node package: its checks, build and tests. Runs on a push to main and on a pull request, and release.yml runs
+# it through workflow_call before it builds a release. It holds no secret, can write nothing, and restores no cache.
+# Every step runs what can be run by hand.
+name: CI
+
+# A change to docs alone builds nothing, so it runs no checks.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**/*.md']
+  pull_request:
+    paths-ignore: ['docs/**', '**/*.md']
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Per project: the Node version, the newest of the major the project supports (package.json's engines).
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.14.1
+          package-manager-cache: false # nothing restored into a build
+      - run: npm ci --no-audit --no-fund
+      # Per project: the project's own checks, build and tests, as package.json's scripts name them; a build
+      # the tests need goes before them.
+      - run: npm run format:check
+      - run: npx tsc --noEmit
+      # Before the tests: the startup tests run the built server.
+      - run: npm run build
+      - run: npm test
