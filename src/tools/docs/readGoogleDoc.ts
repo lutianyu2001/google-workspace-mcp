@@ -5,7 +5,7 @@ import { getDocsClient, getDriveClient } from '../../clients.js';
 import { DocumentIdParameter, NotImplementedError } from '../../types.js';
 import * as GDocsHelpers from '../../googleDocsApiHelpers.js';
 import { docsJsonToMarkdown } from '../../markdown-transformer/index.js';
-import { TEXT_BODY_FIELDS, buildTabsFieldMask } from './tabFieldMasks.js';
+import { TEXT_BODY_FIELDS, buildTabReadFields } from './tabFieldMasks.js';
 
 export function register(server: FastMCP) {
   server.addTool({
@@ -52,25 +52,18 @@ export function register(server: FastMCP) {
       );
 
       try {
-        // Determine if we need tabs content
-        const needsTabsContent = !!args.tabId;
-
-        const fields =
-          args.format === 'json' || args.format === 'markdown'
-            ? '*' // Get everything for structure analysis
-            : TEXT_BODY_FIELDS;
+        const documentTabFields =
+          args.format === 'text'
+            ? `documentTab(${TEXT_BODY_FIELDS})`
+            : args.format === 'json' && !args.tabId
+              ? 'documentTab'
+              : 'documentTab(body,lists)';
 
         const res = await docs.documents.get({
           documentId: args.documentId,
-          includeTabsContent: needsTabsContent,
+          includeTabsContent: true,
           suggestionsViewMode: args.suggestionsViewMode ?? 'PREVIEW_WITHOUT_SUGGESTIONS',
-          fields: needsTabsContent
-            ? `title,documentId,${buildTabsFieldMask(
-                args.format === 'json' || args.format === 'markdown'
-                  ? 'documentTab(body,documentStyle,namedStyles,lists)'
-                  : `documentTab(${TEXT_BODY_FIELDS})`
-              )}`
-            : fields,
+          fields: `title,documentId,revisionId,suggestionsViewMode,commentsViewMode,${buildTabReadFields(documentTabFields, args.tabId)}`,
         });
         log.info(`Fetched doc: ${args.documentId}${args.tabId ? ` (tab: ${args.tabId})` : ''}`);
 
@@ -89,20 +82,34 @@ export function register(server: FastMCP) {
           contentSource = { body: targetTab.documentTab.body };
           log.info(`Using content from tab: ${targetTab.tabProperties?.title || 'Untitled'}`);
         } else {
-          // Use the document body (backward compatible)
-          contentSource = res.data;
+          // Without a tabId, the first tab
+          const { tabs, ...document } = res.data;
+          contentSource = { ...document, ...tabs?.[0]?.documentTab };
         }
+
+        // In a block of its own, so that it is not taken for a part of the document, and first,
+        // so that it is seen when the client cuts a long answer off.
+        const note = GDocsHelpers.firstTabNote(res.data, args.tabId);
+        const answer = (text: string) =>
+          note
+            ? {
+                content: [
+                  { type: 'text' as const, text: note },
+                  { type: 'text' as const, text },
+                ],
+              }
+            : text;
 
         if (args.format === 'json') {
           const jsonContent = JSON.stringify(contentSource, null, 2);
           // Apply length limit to JSON if specified
           if (args.maxLength && jsonContent.length > args.maxLength) {
-            return (
+            return answer(
               jsonContent.substring(0, args.maxLength) +
-              `\n... [JSON truncated: ${jsonContent.length} total chars]`
+                `\n... [JSON truncated: ${jsonContent.length} total chars]`
             );
           }
-          return jsonContent;
+          return answer(jsonContent);
         }
 
         if (args.format === 'markdown') {
@@ -113,10 +120,12 @@ export function register(server: FastMCP) {
           // Apply length limit to markdown if specified
           if (args.maxLength && totalLength > args.maxLength) {
             const truncatedContent = markdownContent.substring(0, args.maxLength);
-            return `${truncatedContent}\n\n... [Markdown truncated to ${args.maxLength} chars of ${totalLength} total. Use maxLength parameter to adjust limit or remove it to get full content.]`;
+            return answer(
+              `${truncatedContent}\n\n... [Markdown truncated to ${args.maxLength} chars of ${totalLength} total. Use maxLength parameter to adjust limit or remove it to get full content.]`
+            );
           }
 
-          return markdownContent;
+          return answer(markdownContent);
         }
 
         // Default: Text format - extract all text content
@@ -146,7 +155,7 @@ export function register(server: FastMCP) {
           extractFromElements([element]);
         });
 
-        if (!textContent.trim()) return 'Document found, but appears empty.';
+        if (!textContent.trim()) return answer('Document found, but appears empty.');
 
         const totalLength = textContent.length;
         log.info(`Document contains ${totalLength} characters across ${elementCount} elements`);
@@ -156,7 +165,9 @@ export function register(server: FastMCP) {
         if (args.maxLength && totalLength > args.maxLength) {
           const truncatedContent = textContent.substring(0, args.maxLength);
           log.info(`Truncating content from ${totalLength} to ${args.maxLength} characters`);
-          return `Content (truncated to ${args.maxLength} chars of ${totalLength} total):\n---\n${truncatedContent}\n\n... [Document continues for ${totalLength - args.maxLength} more characters. Use maxLength parameter to adjust limit or remove it to get full content.]`;
+          return answer(
+            `Content (truncated to ${args.maxLength} chars of ${totalLength} total):\n---\n${truncatedContent}\n\n... [Document continues for ${totalLength - args.maxLength} more characters. Use maxLength parameter to adjust limit or remove it to get full content.]`
+          );
         }
 
         // Return full content
@@ -166,7 +177,7 @@ export function register(server: FastMCP) {
           `Returning full content: ${responseLength} characters in response (${totalLength} content + ${responseLength - totalLength} metadata)`
         );
 
-        return fullResponse;
+        return answer(fullResponse);
       } catch (error: any) {
         log.error(
           `Error reading doc ${args.documentId}: ${error.message || 'Unknown error'} (code: ${error.code || 'N/A'})`

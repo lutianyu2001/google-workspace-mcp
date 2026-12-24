@@ -15,6 +15,14 @@ const { register: findElement } = await import('./findElement.js');
 const { register: findAndReplace } = await import('./findAndReplace.js');
 const { register: applyTextStyle } = await import('./formatting/applyTextStyle.js');
 const { register: applyParagraphStyle } = await import('./formatting/applyParagraphStyle.js');
+const { register: modifyText } = await import('./modifyText.js');
+const { register: batchApplyTextStyle } = await import('./formatting/batchApplyTextStyle.js');
+const { register: findSectionsByHeading } = await import('./findSectionsByHeading.js');
+const { register: listDocumentTables } = await import('./listDocumentTables.js');
+const { register: appendText } = await import('./appendToGoogleDoc.js');
+const { register: appendMarkdown } = await import('../utils/appendMarkdownToGoogleDoc.js');
+const { register: replaceDocumentWithMarkdown } =
+  await import('../utils/replaceDocumentWithMarkdown.js');
 const { register: listSmartChips } = await import('./listSmartChips.js');
 
 const log = { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() };
@@ -131,5 +139,76 @@ describe('findElement', () => {
     await expect(run(findElement, { textQuery: 'gamma', tabId: 'nope' })).rejects.toThrow(
       'Tab with ID "nope" not found in document.'
     );
+  });
+});
+
+describe('a call without a tabId on a document with several tabs', () => {
+  const note =
+    "Note: this covers only the first of the document's 3 tabs. For another, pass its tabId from listTabs.";
+  const several = {
+    data: { tabs: [tab('t.0', 'alpha\n'), tab('t.1', 'beta\n', [tab('t.2', 'gamma\n')])] },
+  };
+  const single = { data: { tabs: [tab('t.0', 'alpha\n')] } };
+
+  it.each(['text', 'markdown', 'json'])('readDocument says so beside the %s', async (format) => {
+    get.mockResolvedValue(several);
+    const [first, content] = await run(readDocument, { format });
+    expect(first).toBe(note);
+    expect(content).toContain('alpha');
+    expect(content).not.toContain('beta');
+
+    expect(await run(readDocument, { format, tabId: 't.2' })).toHaveLength(1);
+    get.mockResolvedValue(single);
+    expect(await run(readDocument, { format })).toEqual([content]);
+  });
+
+  it('readDocument says so when the first tab is empty', async () => {
+    get.mockResolvedValue({
+      data: { tabs: [tab('t.0', '\n'), tab('t.1', 'b\n'), tab('t.2', '')] },
+    });
+    expect(await run(readDocument, {})).toEqual([note, 'Document found, but appears empty.']);
+  });
+
+  it.each([
+    ['listDocumentTables', listDocumentTables, {}],
+    ['listSmartChips', listSmartChips, {}],
+    ['findSectionsByHeading', findSectionsByHeading, { headings: ['x'] }],
+    ['findElement', findElement, { textQuery: 'alpha' }],
+  ])('%s says so in its JSON', async (_name, register, args) => {
+    get.mockResolvedValue(several);
+    expect(JSON.parse((await run(register, args))[0]).note).toBe(note);
+    expect(JSON.parse((await run(register, { ...args, tabId: 't.0' }))[0])).not.toHaveProperty(
+      'note'
+    );
+    get.mockResolvedValue(single);
+    expect(JSON.parse((await run(register, args))[0])).not.toHaveProperty('note');
+  });
+
+  it('a search that finds nothing says so', async () => {
+    get.mockResolvedValue(several);
+    const target = { textToFind: 'gamma' };
+    const style = { bold: true };
+    expect((await run(findElement, { textQuery: 'gamma' }))[0]).toContain(note);
+    for (const call of [
+      run(modifyText, { target, text: 'x' }),
+      run(applyTextStyle, { target, style }),
+      run(applyParagraphStyle, { target, style: { alignment: 'CENTER' } }),
+      run(batchApplyTextStyle, { operations: [{ target, style }] }),
+    ]) {
+      await expect(call).rejects.toThrow(note);
+    }
+    expect(batchUpdate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['appendText', appendText, { text: 'x' }],
+    ['appendMarkdown', appendMarkdown, { markdown: 'x' }],
+    ['replaceDocumentWithMarkdown', replaceDocumentWithMarkdown, { markdown: 'x' }],
+  ])('%s says so once it has written', async (_name, register, args) => {
+    get.mockResolvedValue(several);
+    expect((await run(register, args))[0]).toContain(note);
+    expect((await run(register, { ...args, tabId: 't.2' }))[0]).not.toContain('Note:');
+    get.mockResolvedValue(single);
+    expect((await run(register, args))[0]).not.toContain('Note:');
   });
 });

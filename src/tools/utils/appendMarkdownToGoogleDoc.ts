@@ -6,7 +6,7 @@ import { DocumentIdParameter, MarkdownConversionError } from '../../types.js';
 import * as GDocsHelpers from '../../googleDocsApiHelpers.js';
 import { suggestModeNote } from '../../suggestions.js';
 import { insertMarkdown, formatInsertResult } from '../../markdown-transformer/index.js';
-import { TAB_BODY_END_INDEX_FIELDS } from '../docs/tabFieldMasks.js';
+import { BODY_END, buildTabReadFields } from '../docs/tabFieldMasks.js';
 
 export function register(server: FastMCP) {
   server.addTool({
@@ -49,33 +49,18 @@ export function register(server: FastMCP) {
         // 1. Get document end index (suggest mode needs INLINE indices per API docs)
         const doc = await docs.documents.get({
           documentId: args.documentId,
-          includeTabsContent: !!args.tabId,
+          includeTabsContent: true,
           suggestionsViewMode: args.suggestMode
             ? 'SUGGESTIONS_INLINE'
             : 'PREVIEW_WITHOUT_SUGGESTIONS',
-          fields: args.tabId ? TAB_BODY_END_INDEX_FIELDS : 'body(content(endIndex))',
+          fields: buildTabReadFields(BODY_END, args.tabId),
         });
 
-        let bodyContent: any;
-
-        if (args.tabId) {
-          const targetTab = GDocsHelpers.findTabById(doc.data, args.tabId);
-          if (!targetTab) {
-            throw new UserError(`Tab with ID "${args.tabId}" not found in document.`);
-          }
-          if (!targetTab.documentTab) {
-            throw new UserError(
-              `Tab "${args.tabId}" does not have content (may not be a document tab).`
-            );
-          }
-          bodyContent = targetTab.documentTab.body?.content;
-        } else {
-          bodyContent = doc.data.body?.content;
-        }
-
-        if (!bodyContent) {
+        const bodyContent = GDocsHelpers.getBodyContent(doc.data, args.tabId);
+        if (bodyContent.length === 0) {
           throw new UserError('No content found in document/tab');
         }
+        const note = GDocsHelpers.firstTabNote(doc.data, args.tabId);
 
         let startIndex = bodyContent[bodyContent.length - 1].endIndex! - 1;
         log.info(`Document end index: ${startIndex}`);
@@ -113,7 +98,7 @@ export function register(server: FastMCP) {
 
         const debugSummary = formatInsertResult(result);
         log.info(debugSummary);
-        const base = `Successfully appended ${args.markdown.length} characters of markdown.\n\n${debugSummary}`;
+        const base = `Successfully appended ${args.markdown.length} characters of markdown.${note && ` ${note}`}\n\n${debugSummary}`;
         if (args.suggestMode) {
           return (
             base +

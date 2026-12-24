@@ -92,30 +92,30 @@ Tools across Google Docs, Sheets, and Drive. The changes they make can go throug
 
 ### Google Docs
 
-| Tool                          | Description                                                           |
-| ----------------------------- | --------------------------------------------------------------------- |
-| `readDocument`                | Read content as plain text, JSON, or markdown                         |
-| `appendText`                  | Append text to a document                                             |
-| `insertText`                  | Insert text at a specific position                                    |
-| `deleteRange`                 | Remove content by index range                                         |
-| `modifyText`                  | Replace, prepend, or transform text in a document                     |
-| `findAndReplace`              | Find and replace text across a document                               |
-| `findElement`                 | Locate text occurrences (with index ranges) or list paragraphs/tables |
-| `listTabs`                    | List all tabs in a multi-tab document                                 |
-| `addTab`                      | Add a new tab to a document                                           |
-| `renameTab`                   | Rename a document tab                                                 |
-| `replaceDocumentWithMarkdown` | Replace entire document content from markdown                         |
-| `replaceRangeWithMarkdown`    | Replace a specific range with markdown content                        |
-| `appendMarkdown`              | Append markdown-formatted content                                     |
-| `applyTextStyle`              | Bold, italic, colors, font size, links                                |
-| `applyParagraphStyle`         | Alignment, spacing, indentation                                       |
-| `insertTable`                 | Create an empty table                                                 |
-| `insertTableWithData`         | Create a table pre-filled with data                                   |
-| `appendDocumentTableRows`     | Append rows to an existing table                                      |
-| `insertPageBreak`             | Insert page breaks                                                    |
-| `insertSectionBreak`          | Insert section break (NEXT_PAGE or CONTINUOUS)                        |
-| `updateSectionStyle`          | Update section style: flip orientation, margins                       |
-| `insertImage`                 | Insert images from URLs or local files                                |
+| Tool                          | Description                                                        |
+| ----------------------------- | ------------------------------------------------------------------ |
+| `readDocument`                | Read content as plain text, JSON, or markdown                      |
+| `appendText`                  | Append text to a document                                          |
+| `insertText`                  | Insert text at a specific position                                 |
+| `deleteRange`                 | Remove content by index range                                      |
+| `modifyText`                  | Replace, prepend, or transform text in a document                  |
+| `findAndReplace`              | Find and replace text across a document                            |
+| `findElement`                 | Locate text (with index ranges) or list paragraphs/tables in a tab |
+| `listTabs`                    | List all tabs in a multi-tab document                              |
+| `addTab`                      | Add a new tab to a document                                        |
+| `renameTab`                   | Rename a document tab                                              |
+| `replaceDocumentWithMarkdown` | Replace entire document content from markdown                      |
+| `replaceRangeWithMarkdown`    | Replace a specific range with markdown content                     |
+| `appendMarkdown`              | Append markdown-formatted content                                  |
+| `applyTextStyle`              | Bold, italic, colors, font size, links                             |
+| `applyParagraphStyle`         | Alignment, spacing, indentation                                    |
+| `insertTable`                 | Create an empty table                                              |
+| `insertTableWithData`         | Create a table pre-filled with data                                |
+| `appendDocumentTableRows`     | Append rows to an existing table                                   |
+| `insertPageBreak`             | Insert page breaks                                                 |
+| `insertSectionBreak`          | Insert section break (NEXT_PAGE or CONTINUOUS)                     |
+| `updateSectionStyle`          | Update section style: flip orientation, margins                    |
+| `insertImage`                 | Insert images from URLs or local files                             |
 
 ### Comments
 
@@ -592,7 +592,7 @@ Without `GOOGLE_MCP_PROFILE`, behavior is unchanged.
   - Remote (Cloud Run) users must sign out and sign back in from their MCP client so Google reissues consent with the new scope list.
 - **Tab errors:**
   - Use `listTabs` to see available tab IDs.
-  - Omit `tabId` for single-tab documents.
+  - Without a `tabId`, a tool uses the first tab only. When the document has other tabs, the answer of a tool that reads, searches, appends or replaces the content says so. `findAndReplace` covers every tab.
 - **"Page not found" on claude.ai during OAuth sign-in (remote deployments):**
   - Symptom: clicking Connect on a custom MCP connector lands on the Claude "Page not found" page instead of the Google sign-in screen.
   - Cause: Cloud Run cold start. The first request to an idle service times out before the container finishes spinning up, and Claude routes the failed redirect to its 404 page.

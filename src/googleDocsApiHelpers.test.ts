@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { findTextRange, getTableCellRange, getParagraphRange } from './googleDocsApiHelpers.js';
+import { TEXT_INDEXED_BODY_FIELDS, buildTabReadFields } from './tools/docs/tabFieldMasks.js';
 
 describe('Text Range Finding', () => {
   describe('findTextRange', () => {
@@ -36,8 +37,8 @@ describe('Text Range Finding', () => {
       expect(mockDocs.documents.get).toHaveBeenCalledOnce();
       expect(mockDocs.documents.get).toHaveBeenCalledWith({
         documentId: 'doc123',
-        fields:
-          'body(content(paragraph(elements(startIndex,endIndex,textRun(content))),table,sectionBreak,tableOfContents,startIndex,endIndex))',
+        includeTabsContent: true,
+        fields: buildTabReadFields(`documentTab(${TEXT_INDEXED_BODY_FIELDS})`),
       });
     });
 
@@ -203,41 +204,6 @@ describe('Text Range Finding', () => {
       await expect(
         findTextRange(mockDocs as any, 'doc123', 'test', 1, 'nonexistent')
       ).rejects.toThrow('Tab with ID "nonexistent" not found in document.');
-    });
-
-    it('should not use includeTabsContent when no tabId is provided', async () => {
-      const mockDocs = {
-        documents: {
-          get: vi.fn(async () => ({
-            data: {
-              body: {
-                content: [
-                  {
-                    paragraph: {
-                      elements: [
-                        {
-                          startIndex: 1,
-                          endIndex: 25,
-                          textRun: { content: 'This is a test sentence.' },
-                        },
-                      ],
-                    },
-                  },
-                ],
-              },
-            },
-          })),
-        },
-      };
-
-      await findTextRange(mockDocs as any, 'doc123', 'test', 1);
-
-      // Should NOT include includeTabsContent
-      expect(mockDocs.documents.get).toHaveBeenCalledWith(
-        expect.not.objectContaining({
-          includeTabsContent: true,
-        })
-      );
     });
 
     it('should handle text spanning multiple text runs', async () => {

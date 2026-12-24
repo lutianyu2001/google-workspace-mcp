@@ -3,8 +3,9 @@ import { UserError } from 'fastmcp';
 import { z } from 'zod';
 import { getDocsClient } from '../../clients.js';
 import { DocumentIdParameter } from '../../types.js';
+import { firstTabNote } from '../../googleDocsApiHelpers.js';
 import { extractSmartChips } from './smartChipHelpers.js';
-import { SMART_CHIP_BODY_FIELDS, buildDocumentGetFields } from './tabFieldMasks.js';
+import { SMART_CHIP_BODY_FIELDS, buildTabReadFields } from './tabFieldMasks.js';
 
 export function register(server: FastMCP) {
   server.addTool({
@@ -28,12 +29,13 @@ export function register(server: FastMCP) {
       try {
         const res = await docs.documents.get({
           documentId: args.documentId,
-          ...(args.tabId && { includeTabsContent: true }),
-          fields: buildDocumentGetFields(SMART_CHIP_BODY_FIELDS, args.tabId),
+          includeTabsContent: true,
+          fields: buildTabReadFields(`documentTab(${SMART_CHIP_BODY_FIELDS})`, args.tabId),
         });
 
         const chips = extractSmartChips(res.data, args.tabId);
-        return JSON.stringify({ smartChips: chips }, null, 2);
+        const note = firstTabNote(res.data, args.tabId);
+        return JSON.stringify({ ...(note && { note }), smartChips: chips }, null, 2);
       } catch (error: any) {
         log.error(
           `Error listing smart chips for doc ${args.documentId}: ${error.message || error}`

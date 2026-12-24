@@ -7,6 +7,7 @@ import {
   HEADING_BODY_FIELDS,
   SMART_CHIP_BODY_FIELDS,
   buildDocumentGetFields,
+  buildTabReadFields,
 } from './tabFieldMasks.js';
 
 describe('Google Docs tab field masks', () => {
@@ -63,6 +64,22 @@ describe('buildDocumentGetFields', () => {
       // Without tabId: must be a plain body mask (no tabs wrapper)
       expect(withoutTab).toMatch(/^body\(/);
       expect(withoutTab).not.toContain('tabs(');
+    }
+  });
+});
+
+describe('buildTabReadFields', () => {
+  const content = 'documentTab(body(content(endIndex)))';
+
+  it('asks for the content of nested tabs only when a tabId is given', () => {
+    expect(buildTabReadFields(content, 't.abc').split('documentTab(')).toHaveLength(5);
+    expect(buildTabReadFields(content).split('documentTab(')).toHaveLength(2);
+  });
+
+  it('asks for the IDs of nested tabs either way, and for no legacy fields', () => {
+    for (const mask of [buildTabReadFields(content), buildTabReadFields(content, 't.abc')]) {
+      expect(mask).toMatch(/^tabs\(tabProperties\(tabId\),/);
+      expect(mask.split('childTabs(tabProperties(tabId)')).toHaveLength(4);
     }
   });
 });

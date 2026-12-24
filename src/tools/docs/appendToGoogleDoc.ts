@@ -6,7 +6,7 @@ import { getDocsClient } from '../../clients.js';
 import { DocumentIdParameter, NotImplementedError } from '../../types.js';
 import * as GDocsHelpers from '../../googleDocsApiHelpers.js';
 import { suggestModeNote, toUserError, validateSuggestModeRequests } from '../../suggestions.js';
-import { TAB_BODY_END_INDEX_FIELDS } from './tabFieldMasks.js';
+import { BODY_END, buildTabReadFields } from './tabFieldMasks.js';
 
 export function register(server: FastMCP) {
   server.addTool({
@@ -41,46 +41,22 @@ export function register(server: FastMCP) {
       );
 
       try {
-        // Determine if we need tabs content
-        const needsTabsContent = !!args.tabId;
-
         // Get the current end index (suggest mode needs INLINE indices per API docs)
         const docInfo = await docs.documents.get({
           documentId: args.documentId,
-          includeTabsContent: needsTabsContent,
+          includeTabsContent: true,
           suggestionsViewMode: args.suggestMode
             ? 'SUGGESTIONS_INLINE'
             : 'PREVIEW_WITHOUT_SUGGESTIONS',
-          fields: needsTabsContent
-            ? TAB_BODY_END_INDEX_FIELDS
-            : 'body(content(endIndex)),documentStyle(pageSize)',
+          fields: buildTabReadFields(BODY_END, args.tabId),
         });
 
         let endIndex = 1;
-        let bodyContent: any;
-
-        // If tabId is specified, find the specific tab
-        if (args.tabId) {
-          const targetTab = GDocsHelpers.findTabById(docInfo.data, args.tabId);
-          if (!targetTab) {
-            throw new UserError(`Tab with ID "${args.tabId}" not found in document.`);
-          }
-          if (!targetTab.documentTab) {
-            throw new UserError(
-              `Tab "${args.tabId}" does not have content (may not be a document tab).`
-            );
-          }
-          bodyContent = targetTab.documentTab.body?.content;
-        } else {
-          bodyContent = docInfo.data.body?.content;
+        const lastElement = GDocsHelpers.getBodyContent(docInfo.data, args.tabId).at(-1);
+        if (lastElement?.endIndex) {
+          endIndex = lastElement.endIndex - 1; // Insert *before* the final newline of the doc typically
         }
-
-        if (bodyContent) {
-          const lastElement = bodyContent[bodyContent.length - 1];
-          if (lastElement?.endIndex) {
-            endIndex = lastElement.endIndex - 1; // Insert *before* the final newline of the doc typically
-          }
-        }
+        const note = GDocsHelpers.firstTabNote(docInfo.data, args.tabId);
 
         // Simpler approach: Always assume insertion is needed unless explicitly told not to add newline
         const textToInsert = (args.addNewlineIfNeeded && endIndex > 1 ? '\n' : '') + args.text;
@@ -111,10 +87,11 @@ export function register(server: FastMCP) {
           return (
             base +
             ' as a suggestion.' +
-            suggestModeNote(res?.commentUpdateState, res?.suggestionResponses)
+            suggestModeNote(res?.commentUpdateState, res?.suggestionResponses) +
+            (note && ` ${note}`)
           );
         }
-        return base + '.';
+        return base + '.' + (note && ` ${note}`);
       } catch (error: any) {
         log.error(`Error appending to doc ${args.documentId}: ${error.message || error}`);
         if (error instanceof UserError) throw error;

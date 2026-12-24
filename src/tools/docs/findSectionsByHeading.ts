@@ -3,8 +3,9 @@ import { UserError } from 'fastmcp';
 import { z } from 'zod';
 import { getDocsClient } from '../../clients.js';
 import { DocumentIdParameter } from '../../types.js';
+import { firstTabNote } from '../../googleDocsApiHelpers.js';
 import { findHeadings } from './structureHelpers.js';
-import { HEADING_BODY_FIELDS, buildDocumentGetFields } from './tabFieldMasks.js';
+import { HEADING_BODY_FIELDS, buildTabReadFields } from './tabFieldMasks.js';
 
 export function register(server: FastMCP) {
   server.addTool({
@@ -33,12 +34,13 @@ export function register(server: FastMCP) {
       try {
         const res = await docs.documents.get({
           documentId: args.documentId,
-          ...(args.tabId && { includeTabsContent: true }),
-          fields: buildDocumentGetFields(HEADING_BODY_FIELDS, args.tabId),
+          includeTabsContent: true,
+          fields: buildTabReadFields(`documentTab(${HEADING_BODY_FIELDS})`, args.tabId),
         });
 
         const sections = findHeadings(res.data, args.headings, args.tabId);
-        return JSON.stringify({ sections }, null, 2);
+        const note = firstTabNote(res.data, args.tabId);
+        return JSON.stringify({ ...(note && { note }), sections }, null, 2);
       } catch (error: any) {
         log.error(
           `Error finding sections by heading in doc ${args.documentId}: ${error.message || error}`

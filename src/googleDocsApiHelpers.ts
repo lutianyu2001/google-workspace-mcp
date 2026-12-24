@@ -4,7 +4,11 @@ import { OAuth2Client } from 'google-auth-library';
 import { UserError } from 'fastmcp';
 import { TextStyleArgs, ParagraphStyleArgs, hexToRgbColor, NotImplementedError } from './types.js';
 import { logger } from './logger.js';
-import { buildDocumentGetFields, buildTabsFieldMask } from './tools/docs/tabFieldMasks.js';
+import {
+  TEXT_INDEXED_BODY_FIELDS,
+  buildTabReadFields,
+  buildTabsFieldMask,
+} from './tools/docs/tabFieldMasks.js';
 
 type Docs = docs_v1.Docs; // Alias for convenience
 
@@ -272,18 +276,10 @@ export async function findTextRange(
   tabId?: string
 ): Promise<{ startIndex: number; endIndex: number } | null> {
   try {
-    // Request more detailed information about the document structure
-    // When tabId is specified, we need to use includeTabsContent to access tab-specific content
-    const needsTabsContent = !!tabId;
     const res = await docs.documents.get({
       documentId,
-      ...(needsTabsContent && { includeTabsContent: true }),
-      // Request more fields to handle various container types (not just paragraphs)
-      fields: needsTabsContent
-        ? buildTabsFieldMask(
-            'documentTab(body(content(paragraph(elements(startIndex,endIndex,textRun(content))),table,sectionBreak,tableOfContents,startIndex,endIndex)))'
-          )
-        : 'body(content(paragraph(elements(startIndex,endIndex,textRun(content))),table,sectionBreak,tableOfContents,startIndex,endIndex))',
+      includeTabsContent: true,
+      fields: buildTabReadFields(`documentTab(${TEXT_INDEXED_BODY_FIELDS})`, tabId),
     });
 
     const bodyContent: any[] = getBodyContent(res.data, tabId);
@@ -409,6 +405,10 @@ export async function findTextRange(
     logger.warn(
       `Could not find instance ${instance} of text "${textToFind}" in document ${documentId}`
     );
+    const note = firstTabNote(res.data, tabId);
+    if (note) {
+      throw new UserError(`Could not find instance ${instance} of text "${textToFind}". ${note}`);
+    }
     return null; // Instance not found or mapping failed for all attempts
   } catch (error: any) {
     logger.error(
@@ -451,7 +451,7 @@ export async function findElements(
     elementType?: 'paragraph' | 'table' | 'list' | 'image';
     tabId?: string;
   }
-): Promise<FoundElement[]> {
+): Promise<{ elements: FoundElement[]; note: string }> {
   const { textQuery, elementType, tabId } = options;
   if (!textQuery && !elementType) {
     throw new UserError('findElement requires at least one of "textQuery" or "elementType".');
@@ -461,9 +461,9 @@ export async function findElements(
   try {
     res = await docs.documents.get({
       documentId,
-      ...(tabId && { includeTabsContent: true }),
-      fields: buildDocumentGetFields(
-        'body(content(startIndex,endIndex,table(rows,columns,tableRows(tableCells(content(paragraph(elements(startIndex,endIndex,textRun(content))))))),paragraph(elements(startIndex,endIndex,textRun(content)))))',
+      includeTabsContent: true,
+      fields: buildTabReadFields(
+        'documentTab(body(content(startIndex,endIndex,table(rows,columns,tableRows(tableCells(content(paragraph(elements(startIndex,endIndex,textRun(content))))))),paragraph(elements(startIndex,endIndex,textRun(content))))))',
         tabId
       ),
     });
@@ -476,6 +476,7 @@ export async function findElements(
   }
 
   const content = getBodyContent(res.data, tabId);
+  const note = firstTabNote(res.data, tabId);
 
   const results: FoundElement[] = [];
 
@@ -505,7 +506,7 @@ export async function findElements(
       }
     }
     // If no textQuery, we're done; otherwise fall through and also match text.
-    if (!textQuery) return results;
+    if (!textQuery) return { elements: results, note };
   } else if (elementType === 'list' || elementType === 'image') {
     // Not supported. Reject regardless of textQuery: silently returning plain
     // text matches would mislabel them as if they located a list/image.
@@ -606,7 +607,7 @@ export async function findElements(
     }
   }
 
-  return results;
+  return { elements: results, note };
 }
 
 // --- Paragraph Boundary Helper ---
@@ -1606,6 +1607,16 @@ export function getBodyContent(
   const tab = findTabById(doc, tabId);
   if (!tab) throw new UserError(`Tab with ID "${tabId}" not found in document.`);
   return tab.documentTab?.body?.content ?? [];
+}
+
+/**
+ * What an answer given without a tabId adds when the document has more than the first tab, else
+ * ''. The document must have been read with includeTabsContent.
+ */
+export function firstTabNote(doc: docs_v1.Schema$Document, tabId?: string): string {
+  const count = tabId ? 1 : getAllTabs(doc).length;
+  if (count < 2) return '';
+  return `Note: this covers only the first of the document's ${count} tabs. For another, pass its tabId from listTabs.`;
 }
 
 /**

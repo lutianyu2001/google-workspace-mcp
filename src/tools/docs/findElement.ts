@@ -38,17 +38,17 @@ export function register(server: FastMCP) {
       );
 
       try {
-        const found = await GDocsHelpers.findElements(docs, args.documentId, {
+        const { elements, note } = await GDocsHelpers.findElements(docs, args.documentId, {
           textQuery: args.textQuery,
           elementType: args.elementType,
           tabId: args.tabId,
         });
 
-        if (found.length === 0) {
-          return `No matching elements found (textQuery=${args.textQuery ?? 'none'}, elementType=${args.elementType ?? 'none'}).`;
+        if (elements.length === 0) {
+          return `No matching elements found (textQuery=${args.textQuery ?? 'none'}, elementType=${args.elementType ?? 'none'}).${note && ` ${note}`}`;
         }
 
-        return JSON.stringify({ count: found.length, elements: found }, null, 2);
+        return JSON.stringify({ ...(note && { note }), count: elements.length, elements }, null, 2);
       } catch (error: any) {
         log.error(`Error in findElement for doc ${args.documentId}: ${error.message || error}`);
         if (error instanceof UserError) throw error;

@@ -14,11 +14,22 @@ export function buildTabsFieldMask(documentTabFields: string): string {
   return `tabs(${TAB_ID_PROPERTIES},${documentTabFields},${child1})`;
 }
 
-const BODY_RANGE = 'documentTab(body(content(startIndex,endIndex)))';
-const BODY_END = 'documentTab(body(content(endIndex)))';
+/**
+ * Field mask for a read with includeTabsContent: true, of the given tab or else of the first one.
+ * The legacy body fields would give the first tab alone, but Google refuses them together with the
+ * tab list, which tells whether there are others (see firstTabNote). So of nested tabs only the
+ * IDs are asked for; the other top-level tabs cannot be left out.
+ */
+export function buildTabReadFields(documentTabFields: string, tabId?: string): string {
+  if (tabId) return buildTabsFieldMask(documentTabFields);
+  const nested = `childTabs(${TAB_ID_PROPERTIES},childTabs(${TAB_ID_PROPERTIES},childTabs(${TAB_ID_PROPERTIES})))`;
+  return `tabs(${TAB_ID_PROPERTIES},${documentTabFields},${nested})`;
+}
+
+export const BODY_RANGE = 'documentTab(body(content(startIndex,endIndex)))';
+export const BODY_END = 'documentTab(body(content(endIndex)))';
 
 export const TAB_BODY_RANGE_FIELDS = buildTabsFieldMask(BODY_RANGE);
-export const TAB_BODY_END_INDEX_FIELDS = buildTabsFieldMask(BODY_END);
 
 const TAB_LIST_CHILD_FIELDS = `childTabs(${TAB_LIST_PROPERTIES},childTabs(${TAB_LIST_PROPERTIES},childTabs(${TAB_LIST_PROPERTIES})))`;
 
@@ -27,7 +38,7 @@ export const TAB_LIST_WITH_CONTENT_FIELDS = `title,tabs(${TAB_LIST_PROPERTIES},$
 
 export const TAB_FIELD_MASKS = {
   TAB_BODY_RANGE_FIELDS,
-  TAB_BODY_END_INDEX_FIELDS,
+  FIRST_TAB_FIELDS: buildTabReadFields(BODY_END),
   TAB_LIST_FIELDS,
   TAB_LIST_WITH_CONTENT_FIELDS,
 } as const;
@@ -35,6 +46,10 @@ export const TAB_FIELD_MASKS = {
 // ── Shared body-level field strings for document.get calls ──────────────────
 // Used to build conditional field masks: body fields for legacy (no tabId),
 // or buildTabsFieldMask(`documentTab(${...})`) when a tabId is provided.
+
+/** Text of paragraphs and table cells, with the index range of every run. */
+export const TEXT_INDEXED_BODY_FIELDS =
+  'body(content(paragraph(elements(startIndex,endIndex,textRun(content))),table(tableRows(tableCells(content(paragraph(elements(startIndex,endIndex,textRun(content))),table))))))';
 
 /** Text of paragraphs and table cells, without indices. */
 export const TEXT_BODY_FIELDS =

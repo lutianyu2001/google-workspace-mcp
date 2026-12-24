@@ -14,6 +14,15 @@ docs/
 └── (top-level tools)   # Core read/write and structure tools
 ```
 
+## Tabs
+
+A tool that works on a document's content takes a `tabId` (`cloneTable`: `sourceTabId` and `targetTabId`), which
+`listTabs` gives, for nested tabs too. Without one it uses the first tab; `findAndReplace` covers every tab. When the
+document has other tabs, the tools that read, search, append or replace the whole content say so in their answer. A
+`tabId` the document does not have is an error, and nothing is changed.
+
+A table ID from `listDocumentTables` is good only together with the `tabId` it was listed with.
+
 ## Core Read/Write
 
 | Tool           | Description                                               |

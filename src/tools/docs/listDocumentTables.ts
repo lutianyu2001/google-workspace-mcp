@@ -3,8 +3,9 @@ import { UserError } from 'fastmcp';
 import { z } from 'zod';
 import { getDocsClient } from '../../clients.js';
 import { DocumentIdParameter } from '../../types.js';
+import { firstTabNote } from '../../googleDocsApiHelpers.js';
 import { extractDocumentTables } from './structureHelpers.js';
-import { TABLE_CONTENT_BASIC_BODY_FIELDS, buildDocumentGetFields } from './tabFieldMasks.js';
+import { TABLE_CONTENT_BASIC_BODY_FIELDS, buildTabReadFields } from './tabFieldMasks.js';
 
 export function register(server: FastMCP) {
   server.addTool({
@@ -28,8 +29,8 @@ export function register(server: FastMCP) {
       try {
         const res = await docs.documents.get({
           documentId: args.documentId,
-          ...(args.tabId && { includeTabsContent: true }),
-          fields: buildDocumentGetFields(TABLE_CONTENT_BASIC_BODY_FIELDS, args.tabId),
+          includeTabsContent: true,
+          fields: buildTabReadFields(`documentTab(${TABLE_CONTENT_BASIC_BODY_FIELDS})`, args.tabId),
         });
 
         const tables = extractDocumentTables(res.data, args.tabId).map((table) => ({
@@ -40,7 +41,8 @@ export function register(server: FastMCP) {
           columnCount: table.columnCount,
         }));
 
-        return JSON.stringify({ tables }, null, 2);
+        const note = firstTabNote(res.data, args.tabId);
+        return JSON.stringify({ ...(note && { note }), tables }, null, 2);
       } catch (error: any) {
         log.error(`Error listing tables for doc ${args.documentId}: ${error.message || error}`);
         if (error instanceof UserError) throw error;

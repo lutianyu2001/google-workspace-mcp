@@ -20,7 +20,7 @@ describe('findElements', () => {
         },
       ]);
 
-      const hits = await findElements(docs, 'doc123', { textQuery: 'alpha' });
+      const { elements: hits } = await findElements(docs, 'doc123', { textQuery: 'alpha' });
       expect(hits.length).toBe(2);
       expect(hits[0]).toEqual({
         type: 'text',
@@ -57,7 +57,7 @@ describe('findElements', () => {
         },
       ]);
 
-      const hits = await findElements(docs, 'doc123', { textQuery: 'alpha' });
+      const { elements: hits } = await findElements(docs, 'doc123', { textQuery: 'alpha' });
       expect(hits).toEqual([
         { type: 'text', instance: 1, startIndex: 1, endIndex: 6, text: 'alpha' },
       ]);
@@ -84,9 +84,9 @@ describe('findElements', () => {
         },
       ]);
       // A query straddling the image must not match.
-      expect(await findElements(docs, 'doc123', { textQuery: 'bc' })).toEqual([]);
+      expect((await findElements(docs, 'doc123', { textQuery: 'bc' })).elements).toEqual([]);
       // Text on each side still matches, with an exact contiguous range.
-      const cd = await findElements(docs, 'doc123', { textQuery: 'cd' });
+      const { elements: cd } = await findElements(docs, 'doc123', { textQuery: 'cd' });
       expect(cd).toEqual([{ type: 'text', instance: 1, startIndex: 4, endIndex: 6, text: 'cd' }]);
       expect(cd[0].endIndex - cd[0].startIndex).toBe('cd'.length);
     });
@@ -106,9 +106,9 @@ describe('findElements', () => {
         },
       ]);
       // "bc" straddles the gap -> no match.
-      expect(await findElements(docs, 'doc123', { textQuery: 'bc' })).toEqual([]);
+      expect((await findElements(docs, 'doc123', { textQuery: 'bc' })).elements).toEqual([]);
       // Each side still matches at its true index.
-      expect(await findElements(docs, 'doc123', { textQuery: 'cd' })).toEqual([
+      expect((await findElements(docs, 'doc123', { textQuery: 'cd' })).elements).toEqual([
         { type: 'text', instance: 1, startIndex: 5, endIndex: 7, text: 'cd' },
       ]);
     });
@@ -127,7 +127,9 @@ describe('findElements', () => {
           },
         },
       ]);
-      expect(await findElements(docs, 'doc123', { textQuery: 'alpha\nbeta' })).toEqual([]);
+      expect((await findElements(docs, 'doc123', { textQuery: 'alpha\nbeta' })).elements).toEqual(
+        []
+      );
     });
 
     it('indexes table-cell text by its run start, not by concatenated-text offset (structural-gap regression)', async () => {
@@ -168,7 +170,7 @@ describe('findElements', () => {
         },
       ]);
 
-      const hits = await findElements(docs, 'doc123', { textQuery: 'beta' });
+      const { elements: hits } = await findElements(docs, 'doc123', { textQuery: 'beta' });
       expect(hits.length).toBe(1);
       // "beta" is at offset 0 of the run that starts at index 103 -> [103, 107].
       expect(hits[0]).toEqual({
@@ -187,7 +189,7 @@ describe('findElements', () => {
           paragraph: { elements: [{ startIndex: 1, endIndex: 6, textRun: { content: 'abcd\n' } }] },
         },
       ]);
-      expect(await findElements(docs, 'doc123', { textQuery: 'zzz' })).toEqual([]);
+      expect((await findElements(docs, 'doc123', { textQuery: 'zzz' })).elements).toEqual([]);
     });
   });
 
@@ -196,7 +198,7 @@ describe('findElements', () => {
       const docs = mockDocsWith([
         { startIndex: 20, endIndex: 40, table: { rows: 2, columns: 3, tableRows: [] } },
       ]);
-      const hits = await findElements(docs, 'doc123', { elementType: 'table' });
+      const { elements: hits } = await findElements(docs, 'doc123', { elementType: 'table' });
       expect(hits).toEqual([{ type: 'table', startIndex: 20, endIndex: 40, text: 'table 2x3' }]);
     });
 
@@ -235,7 +237,7 @@ describe('findElements', () => {
           },
         },
       ]);
-      const hits = await findElements(docs, 'doc123', { elementType: 'paragraph' });
+      const { elements: hits } = await findElements(docs, 'doc123', { elementType: 'paragraph' });
       // Only the top-level body paragraph — the cell paragraph is not descended into.
       expect(hits).toEqual([
         { type: 'paragraph', startIndex: 1, endIndex: 17, text: 'intro paragraph' },
@@ -261,7 +263,7 @@ describe('findElements', () => {
         },
         { startIndex: 50, endIndex: 70, table: { rows: 1, columns: 1, tableRows: [] } },
       ]);
-      const hits = await findElements(docs, 'doc123', {
+      const { elements: hits } = await findElements(docs, 'doc123', {
         elementType: 'table',
         textQuery: 'foundme',
       });
