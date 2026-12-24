@@ -346,16 +346,47 @@ async function saveCredentials(client: OAuth2Client): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// Interactive OAuth browser flow
+// OAuth browser flow
 // ---------------------------------------------------------------------------
 
 /**
- * Runs the OAuth flow: prints the authorization URL and waits for the code on a
- * loopback callback server. With `interactive`, the user may instead paste the
- * address the browser ended on (for a browser on another device; see
- * authPrompt.ts) and copy the URL with c.
+ * Thrown by authorize() when the server has an OAuth client but no saved
+ * authorization for it. The stdio server answers the tool call that met it with
+ * the authorization URL (localAuth.ts).
  */
-async function authenticate(interactive = false): Promise<OAuth2Client> {
+export class AuthorizationRequiredError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'AuthorizationRequiredError';
+  }
+}
+
+/** One authorization attempt: a consent URL and the loopback address Google sends the code to. */
+export interface PendingAuthorization {
+  authorizeUrl: string;
+  redirectUri: string;
+  /** Ties a callback to this attempt; a pasted callback address must carry it. */
+  state: string;
+  expiresAt: number;
+  /**
+   * Settles once the attempt is over: with the authorized client after a code
+   * arrived (on the loopback server or through submitCode) and was exchanged and
+   * saved, or with the reason it failed.
+   */
+  done: Promise<OAuth2Client>;
+  /** Hands in the code from a callback address the user pasted. */
+  submitCode(code: string): void;
+  /** Ends the attempt without a code. */
+  cancel(reason: Error): void;
+}
+
+/**
+ * Starts an authorization attempt: opens the loopback callback server and builds
+ * the consent URL. The code may arrive on the loopback server (a browser on this
+ * machine) or through submitCode (a browser elsewhere, whose callback address the
+ * user pastes back). The attempt ends by itself after timeoutMs.
+ */
+export async function beginAuthorization(timeoutMs: number): Promise<PendingAuthorization> {
   const { client_secret, client_id } = await loadClientSecrets();
 
   // Start a temporary local server to receive the OAuth callback
@@ -381,84 +412,127 @@ async function authenticate(interactive = false): Promise<OAuth2Client> {
     state,
   });
 
-  const AUTH_TIMEOUT_MS = 5 * 60 * 1000;
-  let timeout: NodeJS.Timeout | undefined;
-  const expired = new Promise<never>((_, reject) => {
-    timeout = setTimeout(
-      () =>
-        reject(
-          new Error(
-            `No authorization arrived within ${AUTH_TIMEOUT_MS / 60_000} minutes. ` +
-              'Run the auth command again.'
-          )
-        ),
-      AUTH_TIMEOUT_MS
-    );
+  let submitCode!: (code: string) => void;
+  let cancel!: (reason: Error) => void;
+  const codeArrived = new Promise<string>((resolve, reject) => {
+    submitCode = resolve;
+    cancel = reject;
   });
 
-  // Wait for the OAuth callback
-  const callback = new Promise<string>((resolve, reject) => {
-    server.on('request', (req, res) => {
-      const url = new URL(req.url!, `http://localhost:${port}`);
-      const authCode = url.searchParams.get('code');
-      const error = url.searchParams.get('error');
+  const timeout = setTimeout(
+    () =>
+      cancel(
+        new Error(
+          `No authorization arrived within ${Math.round(timeoutMs / 60_000)} minutes. ` +
+            'Start the authorization again.'
+        )
+      ),
+    timeoutMs
+  );
 
-      if (error) {
-        res.writeHead(200, { 'Content-Type': 'text/html' });
-        res.end('<h1>Authorization failed</h1><p>You can close this tab.</p>');
-        reject(new Error(`Authorization error: ${error}`));
-        return;
-      }
+  server.on('request', (req, res) => {
+    const url = new URL(req.url!, `http://localhost:${port}`);
+    const authCode = url.searchParams.get('code');
+    const error = url.searchParams.get('error');
 
-      const returnedState = url.searchParams.get('state');
-      if (returnedState !== state) {
-        res.writeHead(400, { 'Content-Type': 'text/html' });
-        res.end('<h1>Invalid state parameter</h1><p>Possible CSRF attack. Please try again.</p>');
-        return;
-      }
+    if (error) {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end('<h1>Authorization failed</h1><p>You can close this tab.</p>');
+      cancel(new Error(`Authorization error: ${error}`));
+      return;
+    }
 
-      if (authCode) {
-        res.writeHead(200, { 'Content-Type': 'text/html' });
-        res.end('<h1>Authorization successful!</h1><p>You can close this tab.</p>');
-        resolve(authCode);
-      }
-    });
+    const returnedState = url.searchParams.get('state');
+    if (returnedState !== state) {
+      res.writeHead(400, { 'Content-Type': 'text/html' });
+      res.end('<h1>Invalid state parameter</h1><p>Possible CSRF attack. Please try again.</p>');
+      return;
+    }
+
+    if (authCode) {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end('<h1>Authorization successful!</h1><p>You can close this tab.</p>');
+      submitCode(authCode);
+    }
   });
 
-  const sources = [callback, expired];
+  const done = (async () => {
+    let code: string;
+    try {
+      code = await codeArrived;
+    } finally {
+      clearTimeout(timeout);
+      server.close();
+    }
+
+    const { tokens } = await oAuth2Client.getToken(code);
+    oAuth2Client.setCredentials(tokens);
+    if (!tokens.refresh_token) {
+      // Nothing is persisted without a refresh token, so this run changed nothing on disk. Said
+      // as a warning it reads as a minor caveat under a success message, and the stale grant
+      // goes unnoticed until some tool fails for a reason that looks unrelated.
+      throw new Error(
+        'Google returned no refresh token, so nothing was saved and the previous authorization ' +
+          '(with whatever scopes it had) is still in force. Revoke this app at ' +
+          'https://myaccount.google.com/permissions and run the auth flow again.'
+      );
+    }
+    await saveCredentials(oAuth2Client);
+    logger.info(`Authentication successful! Granted scopes: ${tokens.scope ?? '(not reported)'}`);
+    return oAuth2Client;
+  })();
+  // Whoever started the attempt may look at `done` only later.
+  done.catch(() => {});
+
+  return {
+    authorizeUrl,
+    redirectUri,
+    state,
+    expiresAt: Date.now() + timeoutMs,
+    done,
+    submitCode,
+    cancel,
+  };
+}
+
+/**
+ * Runs the OAuth flow for the `auth` subcommand: prints the authorization URL and
+ * waits for the code on the loopback callback server. With `interactive`, the user
+ * may instead paste the address the browser ended on (for a browser on another
+ * device; see authPrompt.ts) and copy the URL with c.
+ */
+async function authenticate(interactive = false): Promise<OAuth2Client> {
+  const pending = await beginAuthorization(5 * 60 * 1000);
   const stopPrompt = new AbortController();
   if (interactive) {
-    sources.push(
-      promptForCallbackCode({ authorizeUrl, redirectUri, state, signal: stopPrompt.signal })
-    );
+    promptForCallbackCode({
+      authorizeUrl: pending.authorizeUrl,
+      redirectUri: pending.redirectUri,
+      state: pending.state,
+      signal: stopPrompt.signal,
+    }).then(pending.submitCode, pending.cancel);
   } else {
-    logger.info('Authorize this app by visiting this url:', authorizeUrl);
+    logger.info('Authorize this app by visiting this url:', pending.authorizeUrl);
   }
 
-  let code: string;
   try {
-    code = await Promise.race(sources);
+    return await pending.done;
   } finally {
-    clearTimeout(timeout);
     stopPrompt.abort();
-    server.close();
   }
+}
 
-  const { tokens } = await oAuth2Client.getToken(code);
-  oAuth2Client.setCredentials(tokens);
-  if (!tokens.refresh_token) {
-    // Nothing is persisted without a refresh token, so this run changed nothing on disk. Said
-    // as a warning it reads as a minor caveat under a success message, and the stale grant
-    // goes unnoticed until some tool fails for a reason that looks unrelated.
-    throw new Error(
-      'Google returned no refresh token, so nothing was saved and the previous authorization ' +
-        '(with whatever scopes it had) is still in force. Revoke this app at ' +
-        'https://myaccount.google.com/permissions and run the auth flow again.'
-    );
+/**
+ * When the saved authorization was last written (ms since the epoch), or null
+ * when there is none. Lets the server notice an authorization made outside it
+ * (the `auth` subcommand in a terminal, a login command).
+ */
+export async function savedTokenModifiedAt(): Promise<number | null> {
+  try {
+    return (await fs.stat(getTokenPath())).mtimeMs;
+  } catch {
+    return null;
   }
-  await saveCredentials(oAuth2Client);
-  logger.info(`Authentication successful! Granted scopes: ${tokens.scope ?? '(not reported)'}`);
-  return oAuth2Client;
 }
 
 // ---------------------------------------------------------------------------
@@ -466,12 +540,15 @@ async function authenticate(interactive = false): Promise<OAuth2Client> {
 // ---------------------------------------------------------------------------
 
 /**
- * Main authorization entry point used by the server at startup.
+ * Main authorization entry point used by the server.
  *
  * Resolution order:
  *   1. SERVICE_ACCOUNT_PATH env var -> service account JWT
  *   2. Saved token in ~/.config/google-docs-mcp/token.json -> OAuth2Client
- *   3. Interactive browser OAuth flow -> OAuth2Client (saves token for next time)
+ *
+ * Without either it throws AuthorizationRequiredError: the server has no
+ * terminal to run the browser flow in, so the flow is offered through the tool
+ * call that needed Google (localAuth.ts) or run with the `auth` subcommand.
  */
 export async function authorize(): Promise<OAuth2Client | JWT> {
   if (process.env.SERVICE_ACCOUNT_PATH) {
@@ -485,8 +562,9 @@ export async function authorize(): Promise<OAuth2Client | JWT> {
     logger.info('Using saved credentials.');
     return client;
   }
-  logger.info('No saved token found. Starting interactive authentication flow...');
-  return authenticate();
+  // Fails here, with its own message, when the OAuth client itself is unusable.
+  await loadClientSecrets();
+  throw new AuthorizationRequiredError('this server has no saved Google authorization');
 }
 
 /**

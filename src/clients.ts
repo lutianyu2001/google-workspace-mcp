@@ -2,7 +2,8 @@
 import { google, docs_v1, drive_v3, sheets_v4, script_v1, gmail_v1, calendar_v3 } from 'googleapis';
 import { UserError } from 'fastmcp';
 import { OAuth2Client } from 'google-auth-library';
-import { authorize } from './auth.js';
+import { authorize, AuthorizationRequiredError } from './auth.js';
+import { noteAuthorizationRequired, watchForRejectedGrant } from './localAuth.js';
 import { logger } from './logger.js';
 import { requestClients } from './remoteWrapper.js';
 
@@ -32,6 +33,7 @@ export async function initializeGoogleClient() {
     try {
       logger.info('Attempting to authorize Google API client...');
       const client = await authorize();
+      if (client instanceof OAuth2Client) watchForRejectedGrant(client);
       authClient = client;
       googleDocs = google.docs({ version: 'v1', auth: authClient });
       googleDrive = google.drive({ version: 'v3', auth: authClient });
@@ -41,6 +43,7 @@ export async function initializeGoogleClient() {
       googleCalendar = google.calendar({ version: 'v3', auth: authClient });
       logger.info('Google API client authorized successfully.');
     } catch (error) {
+      if (error instanceof AuthorizationRequiredError) noteAuthorizationRequired(error.message);
       logger.error('FATAL: Failed to initialize Google API client:', error);
       authClient = null;
       googleDocs = null;
@@ -84,6 +87,20 @@ export async function initializeGoogleClient() {
     googleGmail,
     googleCalendar,
   };
+}
+
+/**
+ * Drops the cached clients, so that the next tool call builds them again from the
+ * saved authorization. Called once a new authorization has been saved.
+ */
+export function resetGoogleClient(): void {
+  authClient = null;
+  googleDocs = null;
+  googleDrive = null;
+  googleSheets = null;
+  googleScript = null;
+  googleGmail = null;
+  googleCalendar = null;
 }
 
 // --- Helper to get Docs client within tools ---

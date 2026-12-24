@@ -33,6 +33,8 @@ This prints a URL for Google authorization (press `c` to copy it to your clipboa
 
 **On a headless server or over SSH**, open the URL in a browser on any other device. After you approve, the browser goes to a `http://localhost:<port>/?...` page that will not load there; copy that full address from the address bar, paste it into the terminal running `auth` and press Enter.
 
+This step can be left out: a server started without a saved authorization hands the URL to your MCP client on the first tool call (see [Authorizing From a Conversation](#authorizing-from-a-conversation)).
+
 ### 3. Add to Your MCP Client
 
 **Claude Desktop / Cursor / Windsurf:**
@@ -438,6 +440,32 @@ Pass your Google Cloud OAuth client credentials as environment variables:
 | `GOOGLE_CLIENT_ID`     | OAuth client ID from Google Cloud Console     |
 | `GOOGLE_CLIENT_SECRET` | OAuth client secret from Google Cloud Console |
 
+### Authorizing From a Conversation
+
+When a tool call finds the local (stdio) server without a usable authorization, because none was saved or because Google rejected the saved one (revoked, expired or replaced), the call is answered with the authorization URL in place of a result, and your MCP client shows it to you. Open the URL in a browser on any device and approve:
+
+- **Browser on the machine the server runs on:** the authorization completes by itself. Ask for the same thing again.
+- **Browser on another device:** the browser goes to a `http://localhost:<port>/?...` page that will not load there. Copy that full address from the address bar and paste it into the conversation; the client passes it to the `completeAuthorization` tool and makes the call again.
+
+A URL can be used for 15 minutes; a call made after that gets a new one. An authorization made meanwhile with the `auth` command is picked up at the next call, without restarting the server.
+
+To be told in some other way that the server needs you, set a login command. It runs through the shell once each time an authorization attempt starts:
+
+| Variable                        | Description                                                                                        |
+| ------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `GOOGLE_MCP_LOGIN_COMMAND`      | Command to run when an authorization attempt starts                                                |
+| `GOOGLE_MCP_LOGIN_WAIT_SECONDS` | How long the tool call waits for the command and the authorization before answering (default `60`) |
+
+The command finds the attempt in its environment:
+
+| Variable                       | Description                                               |
+| ------------------------------ | --------------------------------------------------------- |
+| `GOOGLE_MCP_AUTH_URL`          | The authorization URL                                     |
+| `GOOGLE_MCP_AUTH_REDIRECT_URI` | The `http://localhost:<port>` address Google redirects to |
+| `GOOGLE_MCP_AUTH_REASON`       | Why an authorization is needed                            |
+
+For example, `xdg-open "$GOOGLE_MCP_AUTH_URL"` opens the URL on the desktop of the machine the server runs on, and `curl -d "$GOOGLE_MCP_AUTH_URL" https://ntfy.sh/<TOPIC>` sends it to your phone. When the authorization completes while the tool call still waits, the call goes through; otherwise it is answered with the URL as above, and with the command's output when the command failed.
+
 ### Service Account (Enterprise)
 
 For Google Workspace with domain-wide delegation:
@@ -530,7 +558,7 @@ Without `GOOGLE_MCP_PROFILE`, behavior is unchanged.
 - **Authorization errors:**
   - Ensure Docs, Sheets, Drive, Gmail, and Calendar APIs are enabled in Google Cloud Console.
   - Confirm your email is listed as a Test User on the OAuth consent screen and that all required scopes (Docs, Sheets, Drive, `gmail.modify`, `calendar.events`) are added to the consent screen.
-  - Re-authorize: `npx @tianyulu/google-workspace-mcp auth`
+  - Re-authorize: `npx @tianyulu/google-workspace-mcp auth`, or open the URL a tool call answers with (see [Authorizing From a Conversation](#authorizing-from-a-conversation)).
   - Delete `~/.config/google-docs-mcp/token.json` and re-authorize if upgrading — Gmail and Calendar scopes were added in later versions, so existing tokens must be refreshed.
   - Remote (Cloud Run) users must sign out and sign back in from their MCP client so Google reissues consent with the new scope list.
 - **Tab errors:**

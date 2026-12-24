@@ -22,9 +22,10 @@ import {
   installCachedToolsListHandler,
 } from './cachedToolsList.js';
 import { checkStartupCredentials, describePlaceholderCredentials } from './auth.js';
-import { initializeGoogleClient } from './clients.js';
+import { initializeGoogleClient, resetGoogleClient } from './clients.js';
 import { parseEnabledToolGroups, registerAllTools } from './tools/index.js';
 import { wrapServerForRemote } from './remoteWrapper.js';
+import { wrapServerForLocalAuth } from './localAuth.js';
 import { registerLandingPage } from './landingPage.js';
 import { registerDownloadRoute } from './downloadProxy.js';
 import { FirestoreTokenStorage } from './firestoreTokenStorage.js';
@@ -222,6 +223,8 @@ const server = new FastMCP({
 const registeredTools: Parameters<FastMCP['addTool']>[0][] = [];
 collectToolsWhileRegistering(server, registeredTools);
 if (isRemote) wrapServerForRemote(server);
+// A service account never needs a person to authorize.
+else if (!process.env.SERVICE_ACCOUNT_PATH) wrapServerForLocalAuth(server, resetGoogleClient);
 let enabledToolGroups: ReturnType<typeof parseEnabledToolGroups>;
 try {
   enabledToolGroups = parseEnabledToolGroups();
@@ -278,9 +281,9 @@ try {
     void initializeGoogleClient().catch((authError: any) => {
       logger.error(
         `Google authorization is not available yet: ${authError?.message || authError} ` +
-          'The server is running and will answer initialize and tools/list; individual tool ' +
-          'calls will fail until authorization succeeds. Run `npx @tianyulu/google-workspace-mcp auth` ' +
-          'to complete the OAuth flow.'
+          'The server is running and will answer initialize and tools/list. A tool call that ' +
+          'needs Google is answered with the URL to authorize at; `npx ' +
+          '@tianyulu/google-workspace-mcp auth` in a terminal does the same.'
       );
     });
   }
