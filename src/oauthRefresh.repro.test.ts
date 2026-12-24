@@ -8,7 +8,7 @@
 // This file is written to PASS on the un-fixed (synced) code: it documents the
 // broken behavior (root cause) and proves the runtime consequence with the real
 // `createClients` against a mock Google. The fix is verified separately in
-// upstreamAuth.test.ts (the patched OAuthProxy DOES request offline access).
+// upstreamAuth.test.ts (the proxy as src/index.ts builds it DOES request offline access).
 //
 // The two layers below are independent of the fix module, so they run against
 // production-equivalent code with no fix present.

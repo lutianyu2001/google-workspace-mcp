@@ -32,7 +32,7 @@ import { registerLandingPage } from './landingPage.js';
 import { registerDownloadRoute } from './downloadProxy.js';
 import { FirestoreTokenStorage } from './firestoreTokenStorage.js';
 import { parseStatelessFlag } from './config.js';
-import { enableUpstreamOfflineAccess } from './upstreamAuth.js';
+import { GOOGLE_OFFLINE_ACCESS, keepConfiguredTokenLifetime } from './upstreamAuth.js';
 import { logger } from './logger.js';
 
 const require = createRequire(import.meta.url);
@@ -164,6 +164,7 @@ const oauthProxy = isRemote
       upstreamClientSecret: process.env.GOOGLE_CLIENT_SECRET!,
       baseUrl: process.env.BASE_URL!,
       scopes: GOOGLE_API_SCOPES,
+      extraAuthorizationParams: GOOGLE_OFFLINE_ACCESS,
       allowedRedirectUriPatterns: [
         'http://localhost:*',
         `${process.env.BASE_URL}/*`,
@@ -183,21 +184,7 @@ const oauthProxy = isRemote
     })
   : undefined;
 
-if (oauthProxy) {
-  // issueSwappedTokens() inlines the TTL logic: it checks
-  // upstreamTokens.expiresIn > 0 BEFORE config.accessTokenTtl.
-  // Google always returns expiresIn=3600, so our 30-day config is
-  // never reached. Zero it out so the config fallback is used.
-  const origIssue = (oauthProxy as any).issueSwappedTokens.bind(oauthProxy);
-  (oauthProxy as any).issueSwappedTokens = async function (clientId: string, upstreamTokens: any) {
-    if (this.config.accessTokenTtl) {
-      return origIssue(clientId, { ...upstreamTokens, expiresIn: 0 });
-    }
-    return origIssue(clientId, upstreamTokens);
-  };
-
-  enableUpstreamOfflineAccess(oauthProxy);
-}
+if (oauthProxy) keepConfiguredTokenLifetime(oauthProxy);
 
 const server = new FastMCP({
   name: 'Ultimate Google Docs & Sheets MCP Server',

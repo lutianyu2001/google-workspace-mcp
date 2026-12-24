@@ -1,116 +1,101 @@
-import { describe, it, expect } from 'vitest';
-import { OAuthProxy } from 'fastmcp/auth';
-import { withOfflineAccess, enableUpstreamOfflineAccess } from './upstreamAuth.js';
+import { createHash } from 'node:crypto';
+import { MemoryTokenStorage, OAuthProxy } from 'fastmcp/auth';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { GOOGLE_OFFLINE_ACCESS, keepConfiguredTokenLifetime } from './upstreamAuth.js';
 
-const GOOGLE_AUTH_URL =
-  'https://accounts.google.com/o/oauth2/v2/auth' +
-  '?client_id=test-client-id' +
-  '&redirect_uri=https%3A%2F%2Fexample.com%2Foauth%2Fcallback' +
-  '&response_type=code' +
-  '&state=txn-1' +
-  '&scope=openid+email' +
-  '&code_challenge=abc123' +
-  '&code_challenge_method=S256';
+const REDIRECT_URI = 'https://claude.ai/api/mcp/auth_callback';
+const THIRTY_DAYS = 2592000;
 
-function redirect(location: string | null, status = 302): Response {
-  const headers = new Headers();
-  if (location !== null) headers.set('Location', location);
-  return new Response(null, { status, headers });
+/** The proxy as src/index.ts builds it, answered by a made-up Google token endpoint. */
+function buildProxy(): OAuthProxy {
+  vi.stubGlobal('fetch', async () =>
+    Response.json({
+      access_token: 'google-access',
+      refresh_token: 'google-refresh',
+      expires_in: 3600,
+      scope: 'openid email',
+      token_type: 'Bearer',
+    })
+  );
+  const proxy = new OAuthProxy({
+    upstreamAuthorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
+    upstreamTokenEndpoint: 'https://oauth2.googleapis.com/token',
+    upstreamClientId: 'test-client-id',
+    upstreamClientSecret: 'test-secret',
+    baseUrl: 'https://example.com',
+    scopes: ['openid', 'email'],
+    extraAuthorizationParams: GOOGLE_OFFLINE_ACCESS,
+    allowedRedirectUriPatterns: ['https://claude.ai/*'],
+    jwtSigningKey: '0'.repeat(64),
+    encryptionKey: '0'.repeat(64),
+    consentRequired: false,
+    accessTokenTtl: THIRTY_DAYS,
+    refreshTokenTtl: THIRTY_DAYS,
+    tokenStorage: new MemoryTokenStorage(),
+  });
+  keepConfiguredTokenLifetime(proxy);
+  return proxy;
 }
 
-describe('withOfflineAccess', () => {
-  it('adds access_type=offline and prompt=consent to the Location URL', () => {
-    const out = withOfflineAccess(redirect(GOOGLE_AUTH_URL));
-    const url = new URL(out.headers.get('Location')!);
-    expect(url.searchParams.get('access_type')).toBe('offline');
-    expect(url.searchParams.get('prompt')).toBe('consent');
+const locationOf = (response: Response) => new URL(response.headers.get('Location')!);
+
+/** Registers a client without a secret, as Claude does, and sends it to Google. */
+async function authorize(proxy: OAuthProxy) {
+  const verifier = 'v'.repeat(64);
+  const { client_id } = await proxy.registerClient({
+    redirect_uris: [REDIRECT_URI],
+    token_endpoint_auth_method: 'none',
+  });
+  const consentUrl = locationOf(
+    await proxy.authorize({
+      client_id,
+      redirect_uri: REDIRECT_URI,
+      response_type: 'code',
+      code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+      code_challenge_method: 'S256',
+    })
+  );
+  return { client_id, consentUrl, verifier };
+}
+
+describe('the OAuth proxy in front of Google', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('asks Google for offline access', async () => {
+    const { consentUrl } = await authorize(buildProxy());
+
+    expect(consentUrl.origin + consentUrl.pathname).toBe(
+      'https://accounts.google.com/o/oauth2/v2/auth'
+    );
+    expect(consentUrl.searchParams.get('access_type')).toBe('offline');
+    expect(consentUrl.searchParams.get('prompt')).toBe('consent');
+    expect(consentUrl.searchParams.get('client_id')).toBe('test-client-id');
   });
 
-  it('preserves all pre-existing authorization parameters', () => {
-    const out = withOfflineAccess(redirect(GOOGLE_AUTH_URL));
-    const url = new URL(out.headers.get('Location')!);
-    expect(url.searchParams.get('client_id')).toBe('test-client-id');
-    expect(url.searchParams.get('redirect_uri')).toBe('https://example.com/oauth/callback');
-    expect(url.searchParams.get('response_type')).toBe('code');
-    expect(url.searchParams.get('state')).toBe('txn-1');
-    expect(url.searchParams.get('scope')).toBe('openid email');
-    expect(url.searchParams.get('code_challenge')).toBe('abc123');
-    expect(url.searchParams.get('code_challenge_method')).toBe('S256');
-    expect(url.origin + url.pathname).toBe('https://accounts.google.com/o/oauth2/v2/auth');
-  });
+  it('issues tokens for the configured lifetime, which a client without a secret can refresh', async () => {
+    const proxy = buildProxy();
+    const { client_id, consentUrl, verifier } = await authorize(proxy);
+    const state = consentUrl.searchParams.get('state')!;
+    const back = locationOf(
+      await proxy.handleCallback(
+        new Request(`https://example.com/oauth/callback?code=google-code&state=${state}`)
+      )
+    );
 
-  it('preserves the redirect status code', () => {
-    expect(withOfflineAccess(redirect(GOOGLE_AUTH_URL, 302)).status).toBe(302);
-    expect(withOfflineAccess(redirect(GOOGLE_AUTH_URL, 307)).status).toBe(307);
-  });
-
-  it('overwrites a pre-existing prompt/access_type rather than duplicating it', () => {
-    const out = withOfflineAccess(redirect(`${GOOGLE_AUTH_URL}&access_type=online&prompt=none`));
-    const url = new URL(out.headers.get('Location')!);
-    expect(url.searchParams.getAll('access_type')).toEqual(['offline']);
-    expect(url.searchParams.getAll('prompt')).toEqual(['consent']);
-  });
-
-  it('returns the response unchanged when there is no Location header', () => {
-    const res = redirect(null);
-    expect(withOfflineAccess(res)).toBe(res);
-  });
-
-  it('returns the response unchanged when the Location is not an absolute URL', () => {
-    const res = redirect('/relative/path');
-    expect(withOfflineAccess(res)).toBe(res);
-  });
-});
-
-describe('enableUpstreamOfflineAccess', () => {
-  it('wraps redirectToUpstream so its output requests offline access', () => {
-    const proxy = {
-      redirectToUpstream(_transaction: unknown): Response {
-        return redirect(GOOGLE_AUTH_URL);
-      },
-    };
-
-    enableUpstreamOfflineAccess(proxy as unknown as OAuthProxy);
-
-    const out = proxy.redirectToUpstream({ id: 'txn-1' });
-    const url = new URL(out.headers.get('Location')!);
-    expect(url.searchParams.get('access_type')).toBe('offline');
-    expect(url.searchParams.get('prompt')).toBe('consent');
-    // original params still present
-    expect(url.searchParams.get('client_id')).toBe('test-client-id');
-  });
-
-  it('patches a real OAuthProxy instance end-to-end', () => {
-    const proxy = new OAuthProxy({
-      upstreamAuthorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
-      upstreamTokenEndpoint: 'https://oauth2.googleapis.com/token',
-      upstreamClientId: 'test-client-id',
-      upstreamClientSecret: 'test-secret',
-      baseUrl: 'https://example.com',
-      scopes: ['openid', 'email'],
-      allowedRedirectUriPatterns: ['https://example.com/*'],
-      jwtSigningKey: '0'.repeat(64),
-      encryptionKey: '0'.repeat(64),
-      consentRequired: false,
+    const issued = await proxy.exchangeAuthorizationCode({
+      grant_type: 'authorization_code',
+      client_id,
+      code: back.searchParams.get('code')!,
+      code_verifier: verifier,
+      redirect_uri: REDIRECT_URI,
     });
+    expect(issued.expires_in).toBe(THIRTY_DAYS);
 
-    enableUpstreamOfflineAccess(proxy);
-
-    const response = (
-      proxy as unknown as { redirectToUpstream: (t: unknown) => Response }
-    ).redirectToUpstream({
-      id: 'txn-1',
-      scope: ['openid', 'email'],
-      proxyCodeChallenge: 'challenge',
+    const refreshed = await proxy.exchangeRefreshToken({
+      grant_type: 'refresh_token',
+      client_id,
+      refresh_token: issued.refresh_token!,
     });
-
-    const url = new URL(response.headers.get('Location')!);
-    expect(url.origin + url.pathname).toBe('https://accounts.google.com/o/oauth2/v2/auth');
-    expect(url.searchParams.get('access_type')).toBe('offline');
-    expect(url.searchParams.get('prompt')).toBe('consent');
-    // FastMCP-built params survive the rewrite
-    expect(url.searchParams.get('client_id')).toBe('test-client-id');
-    expect(url.searchParams.get('response_type')).toBe('code');
-    expect(url.searchParams.get('state')).toBe('txn-1');
+    expect(refreshed.access_token).toBeTruthy();
   });
 });
