@@ -16,7 +16,8 @@ const CODE_FONT_FAMILIES = new Set(['Roboto Mono', 'Courier New', 'Consolas', 'm
  *
  * Handles headings, paragraphs, text formatting (bold, italic, strikethrough,
  * underline, links, code), ordered & unordered lists with nesting, tables,
- * and section breaks.
+ * and section breaks. Blocks are one blank line apart, however many empty
+ * paragraphs the document has between them, and the items of a list none.
  */
 export function docsJsonToMarkdown(docData: { body?: any; lists?: any }): string {
   const body = docData.body;
@@ -26,48 +27,45 @@ export function docsJsonToMarkdown(docData: { body?: any; lists?: any }): string
 
   const lists: Record<string, any> = docData.lists ?? {};
   let markdown = '';
+  // The list item just written and those it is nested in, outermost first
+  let openItems: OpenListItem[] = [];
 
-  for (const element of body.content as any[]) {
+  (body.content as any[]).forEach((element, index) => {
+    let block = '';
+    let itemsAfter: OpenListItem[] = [];
+
     if (element.paragraph) {
-      markdown += convertParagraph(element.paragraph, lists);
+      const text = extractFormattedText(element.paragraph.elements ?? []).trim();
+      const headingLevel = getHeadingLevel(element.paragraph);
+      const listInfo = getListInfo(element.paragraph, lists);
+
+      if (text && headingLevel) {
+        block = `${'#'.repeat(headingLevel)} ${text}`;
+      } else if (text && listInfo) {
+        const marker = listInfo.ordered ? '1. ' : '- ';
+        const parents = openItems.filter((item) => isNestedIn(listInfo, item));
+        // Markdown nests an item by lining it up with the text of its parent
+        block = `${' '.repeat(parents.reduce((sum, item) => sum + item.markerWidth, 0))}${marker}${text}`;
+        itemsAfter = [...parents, { ...listInfo, markerWidth: marker.length }];
+      } else {
+        block = text;
+      }
     } else if (element.table) {
-      markdown += convertTable(element.table);
-    } else if (element.sectionBreak) {
-      markdown += '\n---\n\n';
+      block = convertTable(element.table).trim();
+    } else if (element.sectionBreak && index > 0) {
+      // Not the first one: every document starts with a section break
+      block = '---';
     }
-  }
 
-  return markdown.trim();
-}
+    if (!block) return;
 
-// --- Paragraph Conversion ---
+    const continuesList = openItems.length > 0 && itemsAfter.length > 0;
+    if (markdown) markdown += continuesList ? '\n' : '\n\n';
+    markdown += block;
+    openItems = itemsAfter;
+  });
 
-function convertParagraph(paragraph: any, lists: Record<string, any>): string {
-  // 1. Determine paragraph type
-  const headingLevel = getHeadingLevel(paragraph);
-  const listInfo = getListInfo(paragraph, lists);
-
-  // 2. Extract text content with inline formatting
-  const elements: any[] = paragraph.elements ?? [];
-  const text = extractFormattedText(elements);
-
-  // 3. Format based on type
-  if (headingLevel && text.trim()) {
-    const hashes = '#'.repeat(Math.min(headingLevel, 6));
-    return `${hashes} ${text.trim()}\n\n`;
-  }
-
-  if (listInfo && text.trim()) {
-    const indent = '  '.repeat(listInfo.nestingLevel);
-    const marker = listInfo.ordered ? `1.` : `-`;
-    return `${indent}${marker} ${text.trim()}\n`;
-  }
-
-  if (text.trim()) {
-    return `${text.trim()}\n\n`;
-  }
-
-  return '\n';
+  return markdown;
 }
 
 // --- Heading Detection ---
@@ -88,6 +86,23 @@ function getHeadingLevel(paragraph: any): number | null {
 interface ListInfo {
   ordered: boolean;
   nestingLevel: number;
+  listId?: string;
+  /** Indentation of the text, in points */
+  indent: number;
+}
+
+interface OpenListItem extends ListInfo {
+  markerWidth: number;
+}
+
+/**
+ * A list nested in one of the other kind (numbers in bullets) can be a list of its own whose
+ * levels start at 0 again, so only its indentation tells that it is nested.
+ */
+function isNestedIn(item: ListInfo, other: ListInfo): boolean {
+  return item.listId === other.listId
+    ? item.nestingLevel > other.nestingLevel
+    : item.indent > other.indent;
 }
 
 function getListInfo(paragraph: any, lists: Record<string, any>): ListInfo | null {
@@ -110,7 +125,10 @@ function getListInfo(paragraph: any, lists: Record<string, any>): ListInfo | nul
     }
   }
 
-  return { ordered, nestingLevel };
+  // 36 points a level is what Google gives list items unless they are indented otherwise
+  const indent = paragraph.paragraphStyle?.indentStart?.magnitude ?? 36 * (nestingLevel + 1);
+
+  return { ordered, nestingLevel, listId, indent };
 }
 
 // --- Text Run Conversion ---

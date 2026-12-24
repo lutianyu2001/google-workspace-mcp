@@ -1603,6 +1603,90 @@ describe('Docs to Markdown Conversion', () => {
     });
   });
 
+  describe('Block separation', () => {
+    const lists = {
+      ol: { listProperties: { nestingLevels: Array(3).fill({ glyphType: 'DECIMAL' }) } },
+      ul: { listProperties: { nestingLevels: Array(3).fill({ glyphSymbol: '●' }) } },
+    };
+    const paragraph = (text: string, namedStyleType = 'NORMAL_TEXT') => ({
+      paragraph: {
+        paragraphStyle: { namedStyleType },
+        elements: [{ textRun: { content: `${text}\n` } }],
+      },
+    });
+    const item = (listId: string, nestingLevel: number, text: string) => ({
+      paragraph: { ...paragraph(text).paragraph, bullet: { listId, nestingLevel } },
+    });
+    const table = (...cells: string[]) => ({
+      table: {
+        tableRows: [{ tableCells: cells.map((text) => ({ content: [paragraph(text)] })) }],
+      },
+    });
+    const codeBlock = {
+      table: {
+        tableRows: [
+          {
+            tableCells: [
+              {
+                tableCellStyle: {
+                  backgroundColor: { color: { rgbColor: { red: 0.94, green: 0.95, blue: 0.95 } } },
+                },
+                content: [paragraph('x = 1')],
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const read = (...content: any[]) => docsJsonToMarkdown({ body: { content }, lists });
+
+    it.each([
+      ['paragraph', paragraph('After'), 'After'],
+      ['heading', paragraph('After', 'HEADING_2'), '## After'],
+      ['table', table('a', 'b'), '| a | b |\n| --- | --- |'],
+      ['code block', codeBlock, '```\nx = 1\n```'],
+    ])('should put a blank line between a list and a %s', (_name, next, expected) => {
+      const list = [item('ul', 0, 'one'), item('ul', 1, 'sub')];
+      expect(read(...list, next)).toBe(`- one\n  - sub\n\n${expected}`);
+      expect(read(...list, paragraph(''), next)).toBe(`- one\n  - sub\n\n${expected}`);
+    });
+
+    it('should end with the list when the document does', () => {
+      expect(read(paragraph('Before'), item('ul', 0, 'last'), paragraph(''))).toBe(
+        'Before\n\n- last'
+      );
+    });
+
+    it('should line nested items up with the text of their parent', () => {
+      const list = [
+        item('ol', 0, 'one'),
+        item('ol', 1, 'sub'),
+        item('ul', 2, 'deep'),
+        item('ol', 0, 'two'),
+      ];
+      expect(read(...list)).toBe('1. one\n   1. sub\n      - deep\n1. two');
+    });
+
+    it('should nest a list of its own by its indentation', () => {
+      const indented = item('ul', 0, 'sub');
+      Object.assign(indented.paragraph.paragraphStyle, { indentStart: { magnitude: 72 } });
+      expect(read(item('ol', 0, 'one'), indented, item('ol', 0, 'two'))).toBe(
+        '1. one\n   - sub\n1. two'
+      );
+    });
+
+    it('should not indent an item that has no parent', () => {
+      expect(read(paragraph('Before'), item('ul', 2, 'deep'))).toBe('Before\n\n- deep');
+    });
+
+    it('should leave out the section break every document starts with, and no other', () => {
+      const sectionBreak = { sectionBreak: {} };
+      expect(read(sectionBreak, paragraph('A'), sectionBreak, paragraph('B'))).toBe(
+        'A\n\n---\n\nB'
+      );
+    });
+  });
+
   describe('Section Breaks', () => {
     it('should convert section breaks to horizontal rules', () => {
       const doc = {
