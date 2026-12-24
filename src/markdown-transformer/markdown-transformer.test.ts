@@ -1,6 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { convertMarkdownToRequests } from './markdownToDocs.js';
 import { docsJsonToMarkdown } from './docsToMarkdown.js';
+import type { docs_v1 } from 'googleapis';
+
+// The requests that style the content, without those that first reset it (fields '*').
+const isTextFormatting = (r: docs_v1.Schema$Request) =>
+  r.updateTextStyle !== undefined && r.updateTextStyle.fields !== '*';
+const isParagraphFormatting = (r: docs_v1.Schema$Request) =>
+  r.updateParagraphStyle !== undefined && r.updateParagraphStyle.fields !== '*';
 
 // ============================================================
 // Markdown -> Google Docs Requests
@@ -15,7 +22,7 @@ describe('Markdown to Docs Conversion', () => {
       expect(insertReq).toBeDefined();
       expect(insertReq!.insertText!.text).toBe('bold text');
 
-      const styleReq = requests.find((r) => r.updateTextStyle);
+      const styleReq = requests.find(isTextFormatting);
       expect(styleReq).toBeDefined();
       expect(styleReq!.updateTextStyle!.textStyle!.bold).toBe(true);
     });
@@ -23,7 +30,7 @@ describe('Markdown to Docs Conversion', () => {
     it('should convert italic text', () => {
       const requests = convertMarkdownToRequests('*italic text*', 1);
 
-      const styleReq = requests.find((r) => r.updateTextStyle);
+      const styleReq = requests.find(isTextFormatting);
       expect(styleReq).toBeDefined();
       expect(styleReq!.updateTextStyle!.textStyle!.italic).toBe(true);
     });
@@ -31,7 +38,7 @@ describe('Markdown to Docs Conversion', () => {
     it('should convert strikethrough text', () => {
       const requests = convertMarkdownToRequests('~~strikethrough text~~', 1);
 
-      const styleReq = requests.find((r) => r.updateTextStyle);
+      const styleReq = requests.find(isTextFormatting);
       expect(styleReq).toBeDefined();
       expect(styleReq!.updateTextStyle!.textStyle!.strikethrough).toBe(true);
     });
@@ -39,7 +46,7 @@ describe('Markdown to Docs Conversion', () => {
     it('should convert nested bold and italic', () => {
       const requests = convertMarkdownToRequests('***bold italic***', 1);
 
-      const styleReq = requests.find((r) => r.updateTextStyle);
+      const styleReq = requests.find(isTextFormatting);
       expect(styleReq).toBeDefined();
       expect(styleReq!.updateTextStyle!.textStyle!.bold).toBe(true);
       expect(styleReq!.updateTextStyle!.textStyle!.italic).toBe(true);
@@ -48,7 +55,7 @@ describe('Markdown to Docs Conversion', () => {
     it('should style inline code as monospace', () => {
       const requests = convertMarkdownToRequests('Use `inline_code` here', 1);
 
-      const styleReqs = requests.filter((r) => r.updateTextStyle);
+      const styleReqs = requests.filter(isTextFormatting);
       const codeStyleReq = styleReqs.find(
         (r) => r.updateTextStyle!.textStyle!.weightedFontFamily?.fontFamily === 'Roboto Mono'
       );
@@ -64,7 +71,7 @@ describe('Markdown to Docs Conversion', () => {
       expect(insertReq).toBeDefined();
       expect(insertReq!.insertText!.text).toBe('link text');
 
-      const styleReq = requests.find((r) => r.updateTextStyle);
+      const styleReq = requests.find(isTextFormatting);
       expect(styleReq).toBeDefined();
       expect(styleReq!.updateTextStyle!.textStyle!.link!.url).toBe('https://example.com');
     });
@@ -77,7 +84,7 @@ describe('Markdown to Docs Conversion', () => {
       const insertReq = requests.find((r) => r.insertText && r.insertText.text === 'Heading 1');
       expect(insertReq).toBeDefined();
 
-      const paraReq = requests.find((r) => r.updateParagraphStyle);
+      const paraReq = requests.find(isParagraphFormatting);
       expect(paraReq).toBeDefined();
       expect(paraReq!.updateParagraphStyle!.paragraphStyle!.namedStyleType).toBe('HEADING_1');
     });
@@ -85,7 +92,7 @@ describe('Markdown to Docs Conversion', () => {
     it('should convert H2', () => {
       const requests = convertMarkdownToRequests('## Heading 2', 1);
 
-      const paraReq = requests.find((r) => r.updateParagraphStyle);
+      const paraReq = requests.find(isParagraphFormatting);
       expect(paraReq).toBeDefined();
       expect(paraReq!.updateParagraphStyle!.paragraphStyle!.namedStyleType).toBe('HEADING_2');
     });
@@ -93,7 +100,7 @@ describe('Markdown to Docs Conversion', () => {
     it('should convert H3', () => {
       const requests = convertMarkdownToRequests('### Heading 3', 1);
 
-      const paraReq = requests.find((r) => r.updateParagraphStyle);
+      const paraReq = requests.find(isParagraphFormatting);
       expect(paraReq).toBeDefined();
       expect(paraReq!.updateParagraphStyle!.paragraphStyle!.namedStyleType).toBe('HEADING_3');
     });
@@ -110,7 +117,7 @@ describe('Markdown to Docs Conversion', () => {
         }
       );
 
-      const paraReqs = requests.filter((r) => r.updateParagraphStyle);
+      const paraReqs = requests.filter(isParagraphFormatting);
       const titleReq = paraReqs.find(
         (r) => r.updateParagraphStyle!.paragraphStyle!.namedStyleType === 'TITLE'
       );
@@ -129,7 +136,7 @@ describe('Markdown to Docs Conversion', () => {
         firstHeadingAsTitle: true,
       });
 
-      const paraReqs = requests.filter((r) => r.updateParagraphStyle);
+      const paraReqs = requests.filter(isParagraphFormatting);
       const titleReqs = paraReqs.filter(
         (r) => r.updateParagraphStyle!.paragraphStyle!.namedStyleType === 'TITLE'
       );
@@ -144,7 +151,7 @@ describe('Markdown to Docs Conversion', () => {
     it('should leave H1 as HEADING_1 when option is disabled (default)', () => {
       const requests = convertMarkdownToRequests('# Heading 1', 1);
 
-      const paraReq = requests.find((r) => r.updateParagraphStyle);
+      const paraReq = requests.find(isParagraphFormatting);
       expect(paraReq).toBeDefined();
       expect(paraReq!.updateParagraphStyle!.paragraphStyle!.namedStyleType).toBe('HEADING_1');
     });
@@ -155,7 +162,7 @@ describe('Markdown to Docs Conversion', () => {
         firstHeadingAsTitle: true,
       });
 
-      const paraReqs = requests.filter((r) => r.updateParagraphStyle);
+      const paraReqs = requests.filter(isParagraphFormatting);
       const titleReqs = paraReqs.filter(
         (r) => r.updateParagraphStyle!.paragraphStyle!.namedStyleType === 'TITLE'
       );
@@ -189,7 +196,7 @@ describe('Markdown to Docs Conversion', () => {
         firstHeadingAsTitle: true,
       });
 
-      const paraReqs = requests.filter((r) => r.updateParagraphStyle);
+      const paraReqs = requests.filter(isParagraphFormatting);
       const titleReqs = paraReqs.filter(
         (r) => r.updateParagraphStyle!.paragraphStyle!.namedStyleType === 'TITLE'
       );
@@ -379,7 +386,7 @@ describe('Markdown to Docs Conversion', () => {
     it('should style code block text as monospace', () => {
       const requests = convertMarkdownToRequests('```\nconst x = 1;\nconsole.log(x);\n```', 1);
 
-      const styleReqs = requests.filter((r) => r.updateTextStyle);
+      const styleReqs = requests.filter(isTextFormatting);
       const monospaceReqs = styleReqs.filter(
         (r) => r.updateTextStyle!.textStyle!.weightedFontFamily?.fontFamily === 'Roboto Mono'
       );
@@ -489,7 +496,7 @@ describe('Markdown to Docs Conversion', () => {
       expect(tableReqs).toHaveLength(0);
 
       // Inline code should still use text styling (monospace + green + background)
-      const styleReqs = requests.filter((r) => r.updateTextStyle);
+      const styleReqs = requests.filter(isTextFormatting);
       const codeStyleReq = styleReqs.find(
         (r) => r.updateTextStyle!.textStyle!.weightedFontFamily?.fontFamily === 'Roboto Mono'
       );
@@ -550,8 +557,8 @@ More content.`;
       const requests = convertMarkdownToRequests(markdown, 1);
 
       expect(requests.some((r) => r.insertText)).toBe(true);
-      expect(requests.some((r) => r.updateTextStyle)).toBe(true);
-      expect(requests.some((r) => r.updateParagraphStyle)).toBe(true);
+      expect(requests.some(isTextFormatting)).toBe(true);
+      expect(requests.some(isParagraphFormatting)).toBe(true);
       expect(requests.some((r) => r.createParagraphBullets)).toBe(true);
 
       expect(
@@ -594,7 +601,7 @@ More content.`;
       expect(insertReq).toBeDefined();
       expect(insertReq!.insertText!.location!.tabId).toBe('tab123');
 
-      const styleReq = requests.find((r) => r.updateTextStyle);
+      const styleReq = requests.find(isTextFormatting);
       expect(styleReq).toBeDefined();
       expect(styleReq!.updateTextStyle!.range!.tabId).toBe('tab123');
     });
@@ -754,8 +761,92 @@ More content.`;
       expect(insertReq).toBeDefined();
       expect(insertReq!.insertText!.text).toBe('Just plain text');
 
-      const styleReqs = requests.filter((r) => r.updateTextStyle);
+      const styleReqs = requests.filter(isTextFormatting);
       expect(styleReqs).toHaveLength(0);
+    });
+  });
+
+  describe('Style reset', () => {
+    const paragraphResets = (requests: docs_v1.Schema$Request[]) =>
+      requests
+        .filter((r) => r.updateParagraphStyle?.paragraphStyle?.namedStyleType === 'NORMAL_TEXT')
+        .map((r) => r.updateParagraphStyle!);
+    const bounds = (range?: docs_v1.Schema$Range) => [range?.startIndex, range?.endIndex];
+
+    it('should reset everything inserted before formatting it', () => {
+      const requests = convertMarkdownToRequests('Body\n\n## Head\n\n- **item**', 5, 'tab1');
+      const range = { startIndex: 5, endIndex: 20, tabId: 'tab1' };
+      const firstFormat = requests.findIndex((r) => !r.insertText);
+
+      expect(requests.slice(firstFormat, firstFormat + 3)).toEqual([
+        { updateTextStyle: { range, textStyle: {}, fields: '*' } },
+        { deleteParagraphBullets: { range } },
+        {
+          updateParagraphStyle: {
+            range,
+            paragraphStyle: { namedStyleType: 'NORMAL_TEXT' },
+            fields: '*',
+          },
+        },
+      ]);
+    });
+
+    it('should reset the leftover paragraph that follows when asked to', () => {
+      const requests = convertMarkdownToRequests('Body', 5, undefined, {
+        insertionPoint: { resetFollowingParagraph: true },
+      });
+      expect(bounds(paragraphResets(requests)[0].range)).toEqual([5, 11]);
+    });
+
+    it('should leave paragraphs in inserted tables to the table, but reset their text', () => {
+      const requests = convertMarkdownToRequests('A\n\n```\ncode\n```\n\nB', 1);
+      // 1 "A\n", 3 newline before the table, 4-13 table, 13 "\n", 14 "B\n"
+      expect(paragraphResets(requests).map((r) => bounds(r.range))).toEqual([
+        [1, 4],
+        [13, 16],
+      ]);
+      const textReset = requests.find((r) => r.updateTextStyle?.fields === '*');
+      expect(bounds(textReset!.updateTextStyle!.range)).toEqual([1, 16]);
+    });
+
+    it('should not touch the page break setting in a table cell, which Google refuses', () => {
+      const requests = convertMarkdownToRequests('Body', 5, undefined, {
+        insertionPoint: { inTableCell: true },
+      });
+      const { fields } = paragraphResets(requests)[0];
+      expect(fields).toContain('namedStyleType');
+      expect(fields).not.toContain('pageBreakBefore');
+      expect(fields).not.toBe('*');
+    });
+
+    it('should let a leading plain paragraph join the paragraph it is inserted into', () => {
+      const requests = convertMarkdownToRequests('one\n\ntwo', 5, undefined, {
+        insertionPoint: { insideParagraph: true },
+      });
+      expect(requests[0].insertText!.text).toBe('one');
+      const paragraphStyles = requests.filter((r) => r.updateParagraphStyle);
+      expect(paragraphStyles.map((r) => bounds(r.updateParagraphStyle!.range))).toEqual([
+        [9, 13],
+        [9, 13],
+      ]);
+    });
+
+    it.each([
+      ['heading', '## New'],
+      ['bullet list', '- New'],
+      ['numbered list', '1. New'],
+    ])('should start a paragraph of its own for a leading %s', (_name, markdown) => {
+      const requests = convertMarkdownToRequests(markdown, 5, undefined, {
+        insertionPoint: { insideParagraph: true },
+      });
+      expect(requests[0].insertText).toEqual({ location: { index: 5 }, text: '\n' });
+      for (const request of requests) {
+        const range =
+          request.updateParagraphStyle?.range ??
+          request.updateTextStyle?.range ??
+          request.createParagraphBullets?.range;
+        if (range) expect(range.startIndex).toBeGreaterThanOrEqual(6);
+      }
     });
   });
 

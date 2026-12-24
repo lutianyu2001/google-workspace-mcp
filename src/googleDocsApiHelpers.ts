@@ -617,7 +617,7 @@ export async function getParagraphRange(
   documentId: string,
   indexWithin: number,
   tabId?: string
-): Promise<{ startIndex: number; endIndex: number } | null> {
+): Promise<{ startIndex: number; endIndex: number; inTableCell?: boolean } | null> {
   try {
     logger.debug(
       `Finding paragraph containing index ${indexWithin} in document ${documentId}${tabId ? ` (tab: ${tabId})` : ''}`
@@ -643,7 +643,7 @@ export async function getParagraphRange(
     // We'll look at all structural elements recursively
     const findParagraphInContent = (
       content: any[]
-    ): { startIndex: number; endIndex: number } | null => {
+    ): { startIndex: number; endIndex: number; inTableCell?: boolean } | null => {
       for (const element of content) {
         // Check if we have element boundaries defined
         if (element.startIndex !== undefined && element.endIndex !== undefined) {
@@ -668,7 +668,7 @@ export async function getParagraphRange(
                   for (const cell of row.tableCells) {
                     if (cell.content) {
                       const result = findParagraphInContent(cell.content);
-                      if (result) return result;
+                      if (result) return { ...result, inTableCell: true };
                     }
                   }
                 }

@@ -53,7 +53,15 @@ export function register(server: FastMCP) {
       );
 
       try {
-        // 1. Delete the existing content in the specified range
+        // 1. See where in its paragraph the range starts, which the delete does not change
+        const paragraph = await GDocsHelpers.getParagraphRange(
+          docs,
+          args.documentId,
+          args.startIndex,
+          args.tabId
+        );
+
+        // 2. Delete the existing content in the specified range
         const deleteRange: any = {
           startIndex: args.startIndex,
           endIndex: args.endIndex,
@@ -75,11 +83,15 @@ export function register(server: FastMCP) {
         );
         log.info(`Delete complete.`);
 
-        // 2. Insert markdown at the start position (which is now where the deleted content was)
+        // 3. Insert markdown at the start position (which is now where the deleted content was)
         log.info(`Inserting markdown at index ${args.startIndex}`);
         const result = await insertMarkdown(docs, args.documentId, args.markdown, {
           startIndex: args.startIndex,
           tabId: args.tabId,
+          insertionPoint: {
+            insideParagraph: paragraph !== null && paragraph.startIndex < args.startIndex,
+            inTableCell: paragraph?.inTableCell,
+          },
           suggestMode: args.suggestMode,
         });
 

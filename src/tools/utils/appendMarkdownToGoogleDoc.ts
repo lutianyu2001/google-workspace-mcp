@@ -5,8 +5,12 @@ import { getDocsClient } from '../../clients.js';
 import { DocumentIdParameter, MarkdownConversionError } from '../../types.js';
 import * as GDocsHelpers from '../../googleDocsApiHelpers.js';
 import { suggestModeNote } from '../../suggestions.js';
-import { insertMarkdown, formatInsertResult } from '../../markdown-transformer/index.js';
-import { BODY_END, buildTabReadFields } from '../docs/tabFieldMasks.js';
+import {
+  buildStyleResetRequests,
+  insertMarkdown,
+  formatInsertResult,
+} from '../../markdown-transformer/index.js';
+import { BODY_RANGE, buildTabReadFields } from '../docs/tabFieldMasks.js';
 
 export function register(server: FastMCP) {
   server.addTool({
@@ -53,7 +57,7 @@ export function register(server: FastMCP) {
           suggestionsViewMode: args.suggestMode
             ? 'SUGGESTIONS_INLINE'
             : 'PREVIEW_WITHOUT_SUGGESTIONS',
-          fields: buildTabReadFields(BODY_END, args.tabId),
+          fields: buildTabReadFields(BODY_RANGE, args.tabId),
         });
 
         const bodyContent = GDocsHelpers.getBodyContent(doc.data, args.tabId);
@@ -62,7 +66,9 @@ export function register(server: FastMCP) {
         }
         const note = GDocsHelpers.firstTabNote(doc.data, args.tabId);
 
-        let startIndex = bodyContent[bodyContent.length - 1].endIndex! - 1;
+        const lastParagraph = bodyContent[bodyContent.length - 1];
+        let startIndex = lastParagraph.endIndex! - 1;
+        let insideParagraph = lastParagraph.startIndex! < startIndex;
         log.info(`Document end index: ${startIndex}`);
 
         // 2. Add spacing if needed
@@ -81,10 +87,13 @@ export function register(server: FastMCP) {
                   text: '\n\n',
                 },
               },
+              // The empty paragraph in between is not to be a heading or list item too
+              ...buildStyleResetRequests(startIndex + 1, startIndex + 2, args.tabId),
             ],
             { suggestMode: args.suggestMode }
           );
           startIndex += 2;
+          insideParagraph = false;
           log.info(`Added spacing, new start index: ${startIndex}`);
         }
 
@@ -93,6 +102,7 @@ export function register(server: FastMCP) {
           startIndex,
           tabId: args.tabId,
           firstHeadingAsTitle: args.firstHeadingAsTitle,
+          insertionPoint: { insideParagraph, resetFollowingParagraph: true },
           suggestMode: args.suggestMode,
         });
 

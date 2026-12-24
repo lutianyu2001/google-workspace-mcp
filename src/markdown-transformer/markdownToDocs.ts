@@ -90,6 +90,23 @@ interface TableState {
 export interface ConversionOptions {
   /** Treat the first H1 (`# ...`) as a Google Docs TITLE instead of HEADING_1. Default false. */
   firstHeadingAsTitle?: boolean;
+  /** Where the markdown goes in the existing text. Defaults to the start of a body paragraph. */
+  insertionPoint?: InsertionPoint;
+}
+
+export interface InsertionPoint {
+  /**
+   * Text stands before the insertion index in its paragraph. A leading plain paragraph then
+   * joins that paragraph, which keeps its style; any other block starts a paragraph of its own.
+   */
+  insideParagraph?: boolean;
+  /** The insertion index is in a table cell. */
+  inTableCell?: boolean;
+  /**
+   * The paragraph that follows the inserted content is left over from the insertion (the
+   * empty last paragraph of the document) and is reset along with it.
+   */
+  resetFollowingParagraph?: boolean;
 }
 
 interface ConversionContext {
@@ -106,6 +123,9 @@ interface ConversionContext {
   openListItemStack: number[];
   hrRanges: { startIndex: number; endIndex: number }[];
   codeBlockRanges: CodeBlockRange[];
+  tableRanges: { startIndex: number; endIndex: number }[];
+  /** Where the first paragraph made by the insertion starts; undefined until it does. */
+  ownParagraphsStart?: number;
   tableState?: TableState;
   inTableCell: boolean;
   tabId?: string;
@@ -115,6 +135,30 @@ interface ConversionContext {
   titleConsumed: boolean;
   firstHeadingAsTitle: boolean;
 }
+
+// Every writable ParagraphStyle field except pageBreakBefore, which the API refuses to
+// update in a table cell.
+const TABLE_CELL_PARAGRAPH_STYLE_FIELDS = [
+  'namedStyleType',
+  'alignment',
+  'direction',
+  'lineSpacing',
+  'spacingMode',
+  'spaceAbove',
+  'spaceBelow',
+  'indentStart',
+  'indentEnd',
+  'indentFirstLine',
+  'borderTop',
+  'borderBottom',
+  'borderLeft',
+  'borderRight',
+  'borderBetween',
+  'shading',
+  'keepLinesTogether',
+  'keepWithNext',
+  'avoidWidowAndOrphan',
+].join(',');
 
 const CODE_FONT_FAMILY = 'Roboto Mono';
 const CODE_TEXT_HEX = '#188038';
@@ -172,6 +216,7 @@ export function convertMarkdownToRequests(
 
   const parser = createParser();
   const tokens = parser.parse(markdown, {});
+  const insertionPoint = options?.insertionPoint ?? {};
 
   const context: ConversionContext = {
     currentIndex: startIndex,
@@ -187,6 +232,8 @@ export function convertMarkdownToRequests(
     openListItemStack: [],
     hrRanges: [],
     codeBlockRanges: [],
+    tableRanges: [],
+    ownParagraphsStart: insertionPoint.insideParagraph ? undefined : startIndex,
     tableState: undefined,
     inTableCell: false,
     tabId,
@@ -195,13 +242,29 @@ export function convertMarkdownToRequests(
   };
 
   try {
+    const firstBlock = tokens.find((token) => token.type !== 'blockquote_open')?.type;
+    if (
+      insertionPoint.insideParagraph &&
+      (firstBlock === 'heading_open' ||
+        firstBlock === 'bullet_list_open' ||
+        firstBlock === 'ordered_list_open')
+    ) {
+      insertText('\n', context);
+    }
+
     for (const token of tokens) {
       processToken(token, context);
     }
 
+    if (context.insertRequests.length === 0) return [];
+
     finalizeFormatting(context);
 
-    return [...context.insertRequests, ...context.formatRequests];
+    return [
+      ...context.insertRequests,
+      ...buildInsertedContentResetRequests(startIndex, insertionPoint, context),
+      ...context.formatRequests,
+    ];
   } catch (error) {
     if (error instanceof MarkdownConversionError) {
       throw error;
@@ -632,6 +695,7 @@ function handleCodeBlockToken(token: Token, context: ConversionContext): void {
   // 4. Advance currentIndex past the entire table structure
   // Total table size = EMPTY_1x1_TABLE_SIZE + inserted text length
   context.currentIndex = tableStartIndex + EMPTY_1x1_TABLE_SIZE + textLength;
+  recordTable(tableStartIndex, context);
 
   // 5. Ensure a newline after the table for paragraph separation
   insertText('\n', context);
@@ -761,6 +825,7 @@ function handleTableClose(tableState: TableState, context: ConversionContext): v
   // Advance currentIndex past the full table (empty structure + all inserted text)
   const emptyTableSize = 3 + numRows * (1 + 2 * numCols);
   context.currentIndex = tableStartIndex + emptyTableSize + cumulativeTextLength;
+  recordTable(tableStartIndex, context);
 
   // Ensure newline after table
   insertText('\n', context);
@@ -778,7 +843,19 @@ function insertText(text: string, context: ConversionContext): void {
     insertText: { location: location as docs_v1.Schema$Location, text },
   });
 
+  const newlineOffset = text.indexOf('\n');
+  if (newlineOffset !== -1) {
+    context.ownParagraphsStart ??= context.currentIndex + newlineOffset + 1;
+  }
+
   context.currentIndex += text.length;
+}
+
+/** Notes the table just inserted at insertIndex, which ends at the current index. */
+function recordTable(insertIndex: number, context: ConversionContext): void {
+  // The API puts a newline before the table, so the table itself starts one further.
+  context.ownParagraphsStart ??= insertIndex + 1;
+  context.tableRanges.push({ startIndex: insertIndex + 1, endIndex: context.currentIndex });
 }
 
 // --- Formatting Stack ---
@@ -812,6 +889,81 @@ function popFormatting(context: ConversionContext, type: keyof FormattingState):
       break;
     }
   }
+}
+
+// --- Style Reset ---
+
+/** Builds the requests that make whole paragraphs plain: normal text, in no list, no overrides. */
+export function buildStyleResetRequests(
+  startIndex: number,
+  endIndex: number,
+  tabId?: string,
+  inTableCell?: boolean
+): docs_v1.Schema$Request[] {
+  const range: docs_v1.Schema$Range = { startIndex, endIndex, ...(tabId ? { tabId } : {}) };
+  return [
+    { updateTextStyle: { range, textStyle: {}, fields: '*' } },
+    ...buildParagraphResetRequests(range, inTableCell),
+  ];
+}
+
+function buildParagraphResetRequests(
+  range: docs_v1.Schema$Range,
+  inTableCell?: boolean
+): docs_v1.Schema$Request[] {
+  return [
+    // Bullets go first: removing them turns their nesting into indentation.
+    { deleteParagraphBullets: { range } },
+    {
+      updateParagraphStyle: {
+        range,
+        paragraphStyle: { namedStyleType: 'NORMAL_TEXT' },
+        fields: inTableCell ? TABLE_CELL_PARAGRAPH_STYLE_FIELDS : '*',
+      },
+    },
+  ];
+}
+
+/**
+ * Builds the requests that clear what the inserted content took over from the text around it.
+ *
+ * Google gives inserted text the style of its neighbours, and every inserted paragraph the
+ * style and list of the paragraph it was inserted into. These requests run before the
+ * formatting ones, so that the content's style comes from the markdown alone. Paragraphs in
+ * inserted tables are left as they are: Google gives new cells a paragraph style of their own.
+ */
+function buildInsertedContentResetRequests(
+  startIndex: number,
+  insertionPoint: InsertionPoint,
+  context: ConversionContext
+): docs_v1.Schema$Request[] {
+  const endIndex = context.currentIndex + (insertionPoint.resetFollowingParagraph ? 1 : 0);
+  const makeRange = (start: number, end: number): docs_v1.Schema$Range => ({
+    startIndex: start,
+    endIndex: end,
+    ...(context.tabId ? { tabId: context.tabId } : {}),
+  });
+
+  let spanStart = context.ownParagraphsStart ?? endIndex;
+  // A newline that only ends the paragraph the content was inserted into keeps its style.
+  const textStart = spanStart === startIndex + 1 ? spanStart : startIndex;
+  const requests: docs_v1.Schema$Request[] = [
+    { updateTextStyle: { range: makeRange(textStart, endIndex), textStyle: {}, fields: '*' } },
+  ];
+
+  for (const span of [...context.tableRanges, { startIndex: endIndex, endIndex }]) {
+    if (span.startIndex > spanStart) {
+      requests.push(
+        ...buildParagraphResetRequests(
+          makeRange(spanStart, span.startIndex),
+          insertionPoint.inTableCell
+        )
+      );
+    }
+    spanStart = span.endIndex;
+  }
+
+  return requests;
 }
 
 // --- Finalization ---
@@ -883,9 +1035,13 @@ function finalizeFormatting(context: ConversionContext): void {
   // matching the visual separation expected from markdown-rendered paragraphs).
   // The default Google Docs NORMAL_TEXT style has 0pt spacing, so without this
   // paragraphs would appear crammed together with no gap.
+  // Text that joined an existing paragraph leaves that paragraph's spacing alone.
   for (const normalRange of context.normalParagraphRanges) {
+    const startIndex = Math.max(normalRange.startIndex, context.ownParagraphsStart ?? 0);
+    if (startIndex >= normalRange.endIndex) continue;
+
     const range: docs_v1.Schema$Range = {
-      startIndex: normalRange.startIndex,
+      startIndex,
       endIndex: normalRange.endIndex,
     };
     if (context.tabId) {

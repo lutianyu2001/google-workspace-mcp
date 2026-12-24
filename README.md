@@ -330,7 +330,9 @@ The server supports a full round-trip markdown workflow:
 2. Edit the markdown locally
 3. Push changes back: `replaceDocumentWithMarkdown`
 
-Supported: headings, bold, italic, strikethrough, links, bullet/numbered lists, horizontal rules.
+Supported: headings, bold, italic, strikethrough, links, bullet/numbered lists, tables, code blocks, horizontal rules.
+
+Content written from markdown is styled by the markdown alone, not by the text it replaces or stands next to, and the surrounding text keeps its own style. A plain paragraph inserted in the middle of an existing paragraph becomes part of it.
 
 ### Live Docs Verification
 

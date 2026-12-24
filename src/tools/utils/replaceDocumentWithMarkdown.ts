@@ -5,7 +5,11 @@ import { getDocsClient } from '../../clients.js';
 import { DocumentIdParameter, MarkdownConversionError } from '../../types.js';
 import * as GDocsHelpers from '../../googleDocsApiHelpers.js';
 import { suggestModeNote } from '../../suggestions.js';
-import { insertMarkdown, formatInsertResult } from '../../markdown-transformer/index.js';
+import {
+  buildStyleResetRequests,
+  insertMarkdown,
+  formatInsertResult,
+} from '../../markdown-transformer/index.js';
 import { BODY_RANGE, TAB_BODY_RANGE_FIELDS, buildTabReadFields } from '../docs/tabFieldMasks.js';
 
 export function register(server: FastMCP) {
@@ -81,7 +85,8 @@ export function register(server: FastMCP) {
         }
 
         // 3. Delete existing content
-        if (endIndex > startIndex) {
+        const hasOldContent = endIndex > startIndex;
+        if (hasOldContent) {
           const deleteRange: any = { startIndex, endIndex };
           if (args.tabId) {
             deleteRange.tabId = args.tabId;
@@ -94,82 +99,25 @@ export function register(server: FastMCP) {
               {
                 deleteContentRange: { range: deleteRange },
               },
+              // The last paragraph cannot be deleted. Once the suggestions are accepted it
+              // follows the new content, so its reset is suggested too.
+              ...(args.suggestMode
+                ? buildStyleResetRequests(endIndex, endIndex + 1, args.tabId)
+                : []),
             ],
             { suggestMode: args.suggestMode }
           );
           log.info(`Delete complete.`);
         }
 
-        // 4. Clean the surviving trailing paragraph.
-        //    deleteContentRange always leaves one trailing paragraph that cannot
-        //    be deleted. If it has bullet list membership or text formatting from
-        //    the old content, all subsequently inserted text inherits those
-        //    properties, corrupting the new document. We strip both bullets and
-        //    text styles from the survivor before inserting.
-        //    Skipped in suggest mode: the delete is only a pending suggestion,
-        //    so the old content is still there and the cleanup (which can't be
-        //    a suggestion) would strip its formatting live.
-        if (!args.suggestMode) {
-          // Re-read to get the survivor's endIndex (always a short document now)
-          const docAfterDelete = await docs.documents.get({
-            documentId: args.documentId,
-            includeTabsContent: !!args.tabId,
-            suggestionsViewMode: 'PREVIEW_WITHOUT_SUGGESTIONS',
-            fields: args.tabId ? TAB_BODY_RANGE_FIELDS : 'body(content(startIndex,endIndex))',
-          });
-
-          let survivorContent: any;
-          if (args.tabId) {
-            const tab = GDocsHelpers.findTabById(docAfterDelete.data, args.tabId);
-            survivorContent = tab?.documentTab?.body?.content;
-          } else {
-            survivorContent = docAfterDelete.data.body?.content;
-          }
-          const survivorEnd = survivorContent
-            ? survivorContent[survivorContent.length - 1].endIndex!
-            : startIndex + 1;
-
-          const survivorRange: any = { startIndex, endIndex: survivorEnd };
-          if (args.tabId) {
-            survivorRange.tabId = args.tabId;
-          }
-
-          const cleanupRequests: any[] = [
-            { deleteParagraphBullets: { range: survivorRange } },
-            {
-              updateTextStyle: {
-                range: survivorRange,
-                textStyle: {
-                  underline: false,
-                  bold: false,
-                  italic: false,
-                  strikethrough: false,
-                  foregroundColor: {},
-                  backgroundColor: {},
-                },
-                fields: 'underline,bold,italic,strikethrough,foregroundColor,backgroundColor',
-              },
-            },
-          ];
-
-          try {
-            await GDocsHelpers.executeBatchUpdate(docs, args.documentId, cleanupRequests);
-            log.info(
-              `Cleaned surviving paragraph (bullets + text style) at range ${startIndex}-${survivorEnd}`
-            );
-          } catch (e: any) {
-            log.info(`Survivor cleanup skipped: ${e.message}`);
-          }
-        }
-
-        // 5. Convert markdown and insert (indices calculated for empty document)
-        log.info(
-          `Inserting markdown starting at index ${startIndex} (after delete, document should be empty)`
-        );
+        // 4. Convert markdown and insert, resetting the last paragraph, which now follows the
+        //    content. In suggest mode the old content still stands between them.
+        log.info(`Inserting markdown starting at index ${startIndex}`);
         const result = await insertMarkdown(docs, args.documentId, args.markdown, {
           startIndex,
           tabId: args.tabId,
           firstHeadingAsTitle: args.firstHeadingAsTitle,
+          insertionPoint: { resetFollowingParagraph: !(args.suggestMode && hasOldContent) },
           suggestMode: args.suggestMode,
         });
 

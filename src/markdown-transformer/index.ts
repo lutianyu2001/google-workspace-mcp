@@ -13,11 +13,12 @@
 import { docs_v1 } from 'googleapis';
 import { docsJsonToMarkdown } from './docsToMarkdown.js';
 import { convertMarkdownToRequests } from './markdownToDocs.js';
-import type { ConversionOptions } from './markdownToDocs.js';
+import type { ConversionOptions, InsertionPoint } from './markdownToDocs.js';
 import { executeBatchUpdateWithSplitting, findTabById } from '../googleDocsApiHelpers.js';
 import type { BatchUpdateMetadata } from '../googleDocsApiHelpers.js';
 
 export { docsJsonToMarkdown } from './docsToMarkdown.js';
+export { buildStyleResetRequests } from './markdownToDocs.js';
 export type { ConversionOptions } from './markdownToDocs.js';
 
 // --- Types ---
@@ -34,6 +35,8 @@ interface InsertOptions {
   tabId?: string;
   /** Treat the first H1 (`# ...`) as a Google Docs TITLE instead of HEADING_1. */
   firstHeadingAsTitle?: boolean;
+  /** Where startIndex is in the existing text. Defaults to the start of a body paragraph. */
+  insertionPoint?: InsertionPoint;
   /** When true, insert as pending suggestions (WriteControl.writeMode=SUGGEST). */
   suggestMode?: boolean;
 }
@@ -137,10 +140,13 @@ export async function extractMarkdown(
  * Handles the full pipeline: markdown parsing, request generation, and batch
  * execution against the Docs API. Callers never see raw API requests.
  *
+ * The inserted content's style comes from the markdown alone, whatever the style of
+ * the paragraph it is inserted into.
+ *
  * @param docs - An authenticated Google Docs API client
  * @param documentId - The document ID
  * @param markdown - The markdown content to insert
- * @param options - Optional: startIndex (default 1), tabId
+ * @param options - Optional: startIndex (default 1), tabId, insertionPoint
  * @returns Debug metadata about the operation (request counts, timing, API calls)
  */
 export async function insertMarkdown(
@@ -154,9 +160,10 @@ export async function insertMarkdown(
   const tabId = options?.tabId;
 
   const parseStart = performance.now();
-  const conversionOptions: ConversionOptions | undefined = options?.firstHeadingAsTitle
-    ? { firstHeadingAsTitle: true }
-    : undefined;
+  const conversionOptions: ConversionOptions = {
+    firstHeadingAsTitle: options?.firstHeadingAsTitle,
+    insertionPoint: options?.insertionPoint,
+  };
   const requests = convertMarkdownToRequests(markdown, startIndex, tabId, conversionOptions);
   const parseElapsedMs = Math.round(performance.now() - parseStart);
 

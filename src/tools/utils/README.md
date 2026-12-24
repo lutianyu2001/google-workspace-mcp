@@ -5,4 +5,7 @@ Higher-level utility tools that orchestrate multiple API operations to support c
 | Tool                          | Description                                                                                             |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `replaceDocumentWithMarkdown` | Replaces entire document content with Markdown-formatted content (headings, bold, italic, links, lists) |
-| `appendMarkdownToGoogleDoc`   | Appends Markdown content to the end of a document with full formatting                                  |
+| `replaceRangeWithMarkdown`    | Replaces a character range with Markdown-formatted content                                              |
+| `appendMarkdown`              | Appends Markdown content to the end of a document with full formatting                                  |
+
+What they write is reset to plain normal text before the Markdown's formatting is applied, since Google gives inserted text the style of its surroundings.
