@@ -111,6 +111,7 @@ Tools across Google Docs, Sheets, and Drive. The changes they make can go throug
 | `applyParagraphStyle`         | Alignment, spacing, indentation                                       |
 | `insertTable`                 | Create an empty table                                                 |
 | `insertTableWithData`         | Create a table pre-filled with data                                   |
+| `appendDocumentTableRows`     | Append rows to an existing table                                      |
 | `insertPageBreak`             | Insert page breaks                                                    |
 | `insertSectionBreak`          | Insert section break (NEXT_PAGE or CONTINUOUS)                        |
 | `updateSectionStyle`          | Update section style: flip orientation, margins                       |

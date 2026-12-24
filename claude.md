@@ -14,7 +14,7 @@ FastMCP server with 130 tools for Google Docs, Sheets, Drive, Gmail, Calendar, a
 | Apps Script | 3     | `createAppsScriptProject`, `getAppsScriptContent`, `updateAppsScriptContent`                                                               |
 | Utils       | 3     | `appendMarkdown`, `replaceDocumentWithMarkdown`, `replaceRangeWithMarkdown`                                                                |
 
-`appendTableRows` is registered in both Docs and Sheets variants under the same name.
+`appendTableRows` is the Sheets tool; the Docs one is `appendDocumentTableRows`.
 
 ## Shared Drives Support
 

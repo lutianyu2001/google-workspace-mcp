@@ -10,7 +10,7 @@ import { TABLE_CONTENT_INDEXED_BODY_FIELDS, buildDocumentGetFields } from './tab
 
 export function register(server: FastMCP) {
   server.addTool({
-    name: 'appendTableRows',
+    name: 'appendDocumentTableRows',
     description:
       'Appends one or more plain-text rows to the end of an existing Google Docs table while preserving the table structure.',
     parameters: DocumentIdParameter.extend({

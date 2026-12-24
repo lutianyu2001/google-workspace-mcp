@@ -7,9 +7,14 @@ import { toJsonSchema } from 'xsschema';
 
 type AddToolArg = Parameters<FastMCP['addTool']>[0];
 
+/** Collects every tool added to the server. */
 export function collectToolsWhileRegistering(server: FastMCP, out: AddToolArg[]): void {
   const add = server.addTool.bind(server);
   (server as unknown as { addTool: (tool: AddToolArg) => void }).addTool = (tool) => {
+    // FastMCP would silently keep only the last tool added under a name.
+    if (out.some(({ name }) => name === tool.name)) {
+      throw new Error(`Two tools are named ${tool.name}.`);
+    }
     out.push(tool);
     add(tool);
   };
