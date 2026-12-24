@@ -11,6 +11,7 @@ vi.mock('../../clients.js', () => ({
 
 const { register: readDocument } = await import('./readGoogleDoc.js');
 
+const { register: listTabs } = await import('./listDocumentTabs.js');
 const { register: findElement } = await import('./findElement.js');
 const { register: findAndReplace } = await import('./findAndReplace.js');
 const { register: applyTextStyle } = await import('./formatting/applyTextStyle.js');
@@ -210,5 +211,20 @@ describe('a call without a tabId on a document with several tabs', () => {
     expect((await run(register, { ...args, tabId: 't.2' }))[0]).not.toContain('Note:');
     get.mockResolvedValue(single);
     expect((await run(register, args))[0]).not.toContain('Note:');
+  });
+});
+
+describe('listTabs with includeContent', () => {
+  it('gives the length of every tab, nested ones too, from the end index of its body', async () => {
+    const withEnd = (tabId: string, endIndex: number, childTabs: unknown[] = []) => ({
+      tabProperties: { tabId },
+      documentTab: { body: { content: [{ endIndex: 1 }, { endIndex }] } },
+      childTabs,
+    });
+    get.mockResolvedValue({ data: { tabs: [withEnd('t.0', 7, [withEnd('t.1', 2)])] } });
+    const [answer] = await run(listTabs, { includeContent: true });
+    expect(JSON.parse(answer).tabs.map((t: any) => t.characterCount)).toEqual([6, 1]);
+    // One for the top level and one for each of the three levels nested in it.
+    expect(get.mock.calls[0][0].fields.split('documentTab(')).toHaveLength(5);
   });
 });

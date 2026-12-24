@@ -16,7 +16,9 @@ export function register(server: FastMCP) {
         .boolean()
         .optional()
         .default(false)
-        .describe('Whether to include a content summary for each tab (character count).'),
+        .describe(
+          "Whether to include each tab's length in characters (a table's structure counts too)."
+        ),
     }),
     execute: async (args, { log }) => {
       const docs = await getDocsClient();
@@ -27,6 +29,7 @@ export function register(server: FastMCP) {
         const res = await docs.documents.get({
           documentId: args.documentId,
           includeTabsContent: true,
+          suggestionsViewMode: 'PREVIEW_WITHOUT_SUGGESTIONS',
           // Only get essential fields for tab listing
           fields: args.includeContent ? TAB_LIST_WITH_CONTENT_FIELDS : TAB_LIST_FIELDS,
         });
@@ -47,7 +50,7 @@ export function register(server: FastMCP) {
             tabObj.parentTabId = tabProperties.parentTabId;
           }
           if (args.includeContent && tab.documentTab) {
-            tabObj.characterCount = GDocsHelpers.getTabTextLength(tab.documentTab);
+            tabObj.characterCount = (tab.documentTab.body?.content?.at(-1)?.endIndex ?? 1) - 1;
           }
           return tabObj;
         });

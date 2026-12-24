@@ -7,11 +7,14 @@ export const TAB_LIST_PROPERTIES = 'tabProperties(tabId,title,index,parentTabId)
  *
  * @param documentTabFields - the documentTab(...) subfields needed, e.g. 'documentTab(body(content(endIndex)))'
  */
-export function buildTabsFieldMask(documentTabFields: string): string {
-  const child3 = `childTabs(${TAB_ID_PROPERTIES},${documentTabFields})`;
-  const child2 = `childTabs(${TAB_ID_PROPERTIES},${documentTabFields},${child3})`;
-  const child1 = `childTabs(${TAB_ID_PROPERTIES},${documentTabFields},${child2})`;
-  return `tabs(${TAB_ID_PROPERTIES},${documentTabFields},${child1})`;
+export function buildTabsFieldMask(
+  documentTabFields: string,
+  properties: string = TAB_ID_PROPERTIES
+): string {
+  const child3 = `childTabs(${properties},${documentTabFields})`;
+  const child2 = `childTabs(${properties},${documentTabFields},${child3})`;
+  const child1 = `childTabs(${properties},${documentTabFields},${child2})`;
+  return `tabs(${properties},${documentTabFields},${child1})`;
 }
 
 /**
@@ -34,7 +37,7 @@ export const TAB_BODY_RANGE_FIELDS = buildTabsFieldMask(BODY_RANGE);
 const TAB_LIST_CHILD_FIELDS = `childTabs(${TAB_LIST_PROPERTIES},childTabs(${TAB_LIST_PROPERTIES},childTabs(${TAB_LIST_PROPERTIES})))`;
 
 export const TAB_LIST_FIELDS = `title,tabs(${TAB_LIST_PROPERTIES},${TAB_LIST_CHILD_FIELDS})`;
-export const TAB_LIST_WITH_CONTENT_FIELDS = `title,tabs(${TAB_LIST_PROPERTIES},${TAB_LIST_CHILD_FIELDS},documentTab(body(content(endIndex))))`;
+export const TAB_LIST_WITH_CONTENT_FIELDS = `title,${buildTabsFieldMask(BODY_END, TAB_LIST_PROPERTIES)}`;
 
 export const TAB_FIELD_MASKS = {
   TAB_BODY_RANGE_FIELDS,

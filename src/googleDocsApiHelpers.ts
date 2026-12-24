@@ -1523,47 +1523,6 @@ function addCurrentAndChildTabs(
 }
 
 /**
- * Get the text length from a DocumentTab
- * @param documentTab - The DocumentTab object
- * @returns Total character count
- */
-export function getTabTextLength(documentTab: docs_v1.Schema$DocumentTab | undefined): number {
-  let totalLength = 0;
-
-  if (!documentTab?.body?.content) {
-    return 0;
-  }
-
-  documentTab.body.content.forEach((element: any) => {
-    // Handle paragraphs
-    if (element.paragraph?.elements) {
-      element.paragraph.elements.forEach((pe: any) => {
-        if (pe.textRun?.content) {
-          totalLength += pe.textRun.content.length;
-        }
-      });
-    }
-
-    // Handle tables
-    if (element.table?.tableRows) {
-      element.table.tableRows.forEach((row: any) => {
-        row.tableCells?.forEach((cell: any) => {
-          cell.content?.forEach((cellElement: any) => {
-            cellElement.paragraph?.elements?.forEach((pe: any) => {
-              if (pe.textRun?.content) {
-                totalLength += pe.textRun.content.length;
-              }
-            });
-          });
-        });
-      });
-    }
-  });
-
-  return totalLength;
-}
-
-/**
  * Find a specific tab by ID in a document (searches recursively through child tabs)
  * @param doc - The Google Doc document object
  * @param tabId - The tab ID to search for
