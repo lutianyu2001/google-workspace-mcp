@@ -1722,3 +1722,131 @@ describe('Docs to Markdown Conversion', () => {
     });
   });
 });
+
+// ============================================================
+// Google Docs JSON -> Markdown -> Google Docs Requests
+// ============================================================
+
+describe('Styled text read as markdown and written back', () => {
+  type Run = [text: string, style?: object];
+  const link = { link: { url: 'https://example.com' } };
+  const [b, i, s, u] = [
+    { bold: true },
+    { italic: true },
+    { strikethrough: true },
+    { underline: true },
+  ];
+
+  const read = (runs: Run[], paragraph: object = {}) =>
+    docsJsonToMarkdown({
+      body: {
+        content: [
+          {
+            paragraph: {
+              elements: [...runs, ['\n'] as Run].map(([content, textStyle]) => ({
+                textRun: { content, textStyle },
+              })),
+              ...paragraph,
+            },
+          },
+        ],
+      },
+    });
+  const write = (markdown: string) => {
+    const requests = convertMarkdownToRequests(markdown, 1);
+    const text = requests.map((r) => r.insertText?.text ?? '').join('');
+    const styled = requests.filter(isTextFormatting).map(({ updateTextStyle }) => {
+      const { startIndex, endIndex } = updateTextStyle!.range!;
+      return [text.slice(startIndex! - 1, endIndex! - 1), updateTextStyle!.textStyle];
+    });
+    return { text: text.replace(/\n$/, ''), styled };
+  };
+
+  it.each<[string, Run[], string]>([
+    ['bold', [['a'], [' and  ', b], ['b']], 'a **and**  b'],
+    ['italic', [['a'], [' and ', i], ['b']], 'a *and* b'],
+    ['bold italic', [['and ', { ...b, ...i }], ['b']], '***and*** b'],
+    ['struck', [['and ', s], ['b']], '~~and~~ b'],
+    ['underlined', [['and ', u], ['b']], '<u>and</u> b'],
+    ['linked', [['a'], [' and ', link], ['b']], 'a [and](https://example.com) b'],
+    ['a run of spaces', [['a'], ['  ', b], ['b']], 'a  b'],
+    [
+      'runs of one style',
+      [
+        ['a', b],
+        ['b', { ...b, fontSize: {} }],
+      ],
+      '**ab**',
+    ],
+    [
+      'a style inside another',
+      [
+        ['a ', b],
+        ['b', { ...b, ...i }],
+        [' c', b],
+      ],
+      '**a *b* c**',
+    ],
+    ['part of a word', [['un', b], ['done']], '**un**done'],
+    ['punctuation before a word', [['Note:', b], ['this']], '**Note**:this'],
+    [
+      'full-width punctuation',
+      [['注意：', b], ['请看'], ['“这里”', b], ['吧']],
+      '**注意**：请看“**这里**”吧',
+    ],
+  ])('should keep the text of %s', (_name, runs, markdown) => {
+    expect(read(runs)).toBe(markdown);
+    expect(write(markdown).text).toBe(runs.map(([text]) => text).join(''));
+  });
+
+  it.each([
+    'a *b* c',
+    'x **b**',
+    'a <u>b</u>',
+    '`a`',
+    '[a](b)',
+    '1. a',
+    '- a',
+    '# a',
+    '---',
+    '&amp;',
+    'C:\\*a\\*',
+  ])('should escape text that would be read as markup: %s', (text) => {
+    const written = write(read([[text]]));
+    expect(written).toEqual({ text, styled: [] });
+  });
+
+  it('should leave text alone that markdown does not take for markup', () => {
+    const text = 'snake_case * 2 < 3 [1] #4';
+    expect(read([[text]])).toBe(text);
+  });
+
+  it('should leave a style out rather than its marks in the text', () => {
+    const runs: Run[] = [['x'], ['a', { ...b, ...s }], ['y']];
+    expect(write(read(runs)).text).toBe('xay');
+  });
+
+  it('should escape in headings and list items by what the text means there', () => {
+    const heading = { paragraphStyle: { namedStyleType: 'HEADING_2' } };
+    expect(write(read([['a #']], heading)).text).toBe('a #');
+    expect(write(read([['1. a']], { bullet: { listId: 'x' } })).text).toBe('1. a');
+  });
+
+  it('should write <u> as underline, with other styles and in table cells', () => {
+    expect(write('a <u>b **c**</u>')).toEqual({
+      text: 'a b c',
+      styled: [
+        ['b ', { underline: true }],
+        ['c', { underline: true, bold: true }],
+      ],
+    });
+    const cell = convertMarkdownToRequests('| <u>a</u> |\n| --- |', 1);
+    expect(cell.some((r) => r.updateTextStyle?.textStyle?.underline)).toBe(true);
+  });
+
+  it('should take no other HTML, nor a <u> without its end, for more than text', () => {
+    for (const text of ['<b>a</b>', 'a <u>b', 'a</u> b', '</u>a<u>']) {
+      expect(write(text)).toEqual({ text, styled: [] });
+    }
+  });
+});

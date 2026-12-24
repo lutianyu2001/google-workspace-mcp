@@ -1,5 +1,8 @@
 // src/markdown-transformer/docsToMarkdown.ts
 
+import { runsToMarkdown } from './inlineMarkdown.js';
+import type { StyledRun } from './inlineMarkdown.js';
+
 /**
  * Font families used by the markdown-to-docs direction for code styling.
  * When these are detected on a text run, we render backtick code in markdown.
@@ -35,20 +38,23 @@ export function docsJsonToMarkdown(docData: { body?: any; lists?: any }): string
     let itemsAfter: OpenListItem[] = [];
 
     if (element.paragraph) {
-      const text = extractFormattedText(element.paragraph.elements ?? []).trim();
+      const runs = toStyledRuns(element.paragraph.elements ?? []);
       const headingLevel = getHeadingLevel(element.paragraph);
       const listInfo = getListInfo(element.paragraph, lists);
 
-      if (text && headingLevel) {
-        block = `${'#'.repeat(headingLevel)} ${text}`;
-      } else if (text && listInfo) {
+      if (!runs.some((run) => run.text.trim())) {
+        // An empty paragraph
+      } else if (headingLevel) {
+        const hashes = `${'#'.repeat(headingLevel)} `;
+        block = hashes + runsToMarkdown(runs, hashes);
+      } else if (listInfo) {
         const marker = listInfo.ordered ? '1. ' : '- ';
         const parents = openItems.filter((item) => isNestedIn(listInfo, item));
         // Markdown nests an item by lining it up with the text of its parent
-        block = `${' '.repeat(parents.reduce((sum, item) => sum + item.markerWidth, 0))}${marker}${text}`;
+        block = `${' '.repeat(parents.reduce((sum, item) => sum + item.markerWidth, 0))}${marker}${runsToMarkdown(runs, marker)}`;
         itemsAfter = [...parents, { ...listInfo, markerWidth: marker.length }];
       } else {
-        block = text;
+        block = runsToMarkdown(runs, '');
       }
     } else if (element.table) {
       block = convertTable(element.table).trim();
@@ -133,65 +139,19 @@ function getListInfo(paragraph: any, lists: Record<string, any>): ListInfo | nul
 
 // --- Text Run Conversion ---
 
-function extractFormattedText(elements: any[]): string {
-  let result = '';
-
-  for (const element of elements) {
-    if (element.textRun) {
-      result += convertTextRun(element.textRun);
-    }
-  }
-
-  return result;
-}
-
-function convertTextRun(textRun: any): string {
-  let text: string = textRun.content ?? '';
-  const style = textRun.textStyle;
-
-  if (!style) return text;
-
-  // Detect code-styled text (monospace font) -- wrap in backticks and skip
-  // other formatting since markdown code spans don't support nested formatting.
-  if (isCodeStyled(style)) {
-    const trimmed = text.replace(/\n$/, '');
-    if (trimmed) {
-      return `\`${trimmed}\`${text.endsWith('\n') ? '\n' : ''}`;
-    }
-    return text;
-  }
-
-  // Strip trailing newline before applying formatting markers, then re-add.
-  // This prevents markers from wrapping the newline (e.g., "**text\n**").
-  const trailingNewline = text.endsWith('\n');
-  const content = trailingNewline ? text.slice(0, -1) : text;
-
-  if (!content) return text;
-
-  let formatted = content;
-
-  // Apply inline formatting (bold + italic combined, or individually)
-  if (style.bold && style.italic) {
-    formatted = `***${formatted}***`;
-  } else if (style.bold) {
-    formatted = `**${formatted}**`;
-  } else if (style.italic) {
-    formatted = `*${formatted}*`;
-  }
-
-  if (style.strikethrough) {
-    formatted = `~~${formatted}~~`;
-  }
-
-  if (style.underline && !style.link) {
-    formatted = `<u>${formatted}</u>`;
-  }
-
-  if (style.link?.url) {
-    formatted = `[${formatted}](${style.link.url})`;
-  }
-
-  return formatted + (trailingNewline ? '\n' : '');
+function toStyledRuns(elements: any[]): StyledRun[] {
+  return elements
+    .filter((element) => element.textRun)
+    .map(({ textRun: { content = '', textStyle = {} } }) => ({
+      text: content.replace(/\n$/, ''),
+      link: textStyle.link?.url,
+      // Links are underlined anyway
+      underline: textStyle.underline && !textStyle.link,
+      strikethrough: textStyle.strikethrough,
+      bold: textStyle.bold,
+      italic: textStyle.italic,
+      code: isCodeStyled(textStyle),
+    }));
 }
 
 function isCodeStyled(style: any): boolean {

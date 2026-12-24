@@ -1,24 +1,14 @@
 // src/markdown-transformer/markdownToDocsRequests.ts
 import { docs_v1 } from 'googleapis';
-import MarkdownIt from 'markdown-it';
 import type Token from 'markdown-it/lib/token.mjs';
 import {
   buildUpdateTextStyleRequest,
   buildUpdateParagraphStyleRequest,
 } from '../googleDocsApiHelpers.js';
 import { MarkdownConversionError } from '../types.js';
+import { createParser } from './parser.js';
 
-// --- Markdown-it Setup ---
-
-function createParser(): MarkdownIt {
-  return new MarkdownIt({
-    html: false,
-    linkify: true,
-    typographer: false,
-    breaks: false,
-    xhtmlOut: false,
-  });
-}
+// --- Token Helpers ---
 
 function getLinkHref(token: Token): string | null {
   if (token.type !== 'link_open') return null;
@@ -44,6 +34,7 @@ interface FormattingState {
   bold?: boolean;
   italic?: boolean;
   strikethrough?: boolean;
+  underline?: boolean;
   link?: string;
   code?: boolean;
 }
@@ -321,6 +312,12 @@ function processToken(token: Token, context: ConversionContext): void {
       break;
     case 's_close':
       popFormatting(context, 'strikethrough');
+      break;
+    case 'underline_open':
+      context.formattingStack.push({ underline: true });
+      break;
+    case 'underline_close':
+      popFormatting(context, 'underline');
       break;
 
     // Links
@@ -778,6 +775,7 @@ function handleTableClose(tableState: TableState, context: ConversionContext): v
           range.formatting.bold ||
           range.formatting.italic ||
           range.formatting.strikethrough ||
+          range.formatting.underline ||
           range.formatting.code
         ) {
           const styleReq = buildUpdateTextStyleRequest(
@@ -787,6 +785,7 @@ function handleTableClose(tableState: TableState, context: ConversionContext): v
               bold: range.formatting.bold,
               italic: range.formatting.italic,
               strikethrough: range.formatting.strikethrough,
+              underline: range.formatting.underline,
               fontFamily: range.formatting.code ? CODE_FONT_FAMILY : undefined,
               foregroundColor: range.formatting.code ? CODE_TEXT_HEX : undefined,
               backgroundColor: range.formatting.code ? CODE_BACKGROUND_HEX : undefined,
@@ -866,6 +865,7 @@ function mergeFormattingStack(stack: FormattingState[]): FormattingState {
     if (state.bold !== undefined) merged.bold = state.bold;
     if (state.italic !== undefined) merged.italic = state.italic;
     if (state.strikethrough !== undefined) merged.strikethrough = state.strikethrough;
+    if (state.underline !== undefined) merged.underline = state.underline;
     if (state.code !== undefined) merged.code = state.code;
     if (state.link !== undefined) merged.link = state.link;
   }
@@ -877,6 +877,7 @@ function hasFormatting(formatting: FormattingState): boolean {
     formatting.bold === true ||
     formatting.italic === true ||
     formatting.strikethrough === true ||
+    formatting.underline === true ||
     formatting.code === true ||
     formatting.link !== undefined
   );
@@ -983,6 +984,7 @@ function finalizeFormatting(context: ConversionContext): void {
       range.formatting.bold ||
       range.formatting.italic ||
       range.formatting.strikethrough ||
+      range.formatting.underline ||
       range.formatting.code
     ) {
       const styleRequest = buildUpdateTextStyleRequest(
@@ -992,6 +994,7 @@ function finalizeFormatting(context: ConversionContext): void {
           bold: range.formatting.bold,
           italic: range.formatting.italic,
           strikethrough: range.formatting.strikethrough,
+          underline: range.formatting.underline,
           fontFamily: range.formatting.code ? CODE_FONT_FAMILY : undefined,
           foregroundColor: range.formatting.code ? CODE_TEXT_HEX : undefined,
           backgroundColor: range.formatting.code ? CODE_BACKGROUND_HEX : undefined,

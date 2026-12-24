@@ -380,7 +380,7 @@ The server supports a full round-trip markdown workflow:
 2. Edit the markdown locally
 3. Push changes back: `replaceDocumentWithMarkdown`
 
-Supported: headings, bold, italic, strikethrough, links, bullet/numbered lists, tables, code blocks, horizontal rules.
+Supported: headings, bold, italic, strikethrough, underline (`<u>text</u>`), links, bullet/numbered lists, tables, code blocks, horizontal rules.
 
 Content written from markdown is styled by the markdown alone, not by the text it replaces or stands next to, and the surrounding text keeps its own style. A plain paragraph inserted in the middle of an existing paragraph becomes part of it.
 
@@ -618,7 +618,7 @@ Without `GOOGLE_MCP_PROFILE`, behavior is unchanged.
 - **Comment resolution:** Resolved status may not persist in the Google Docs UI.
 - **Converted documents:** Docs converted from Word may not support all API operations.
 - **Markdown images:** Not yet supported in the markdown-to-Docs conversion.
-- **Markdown round trip:** Reading a document as markdown and writing it back loses section breaks, horizontal rules and inline styles in table cells, and puts literal `<u>` tags around underlined text.
+- **Markdown round trip:** Reading a document as markdown and writing it back loses section breaks, horizontal rules and inline styles in table cells, as well as a style that markdown cannot mark where it stands, such as bold and strikethrough together inside a word.
 - **Deeply nested lists:** Lists with 3+ nesting levels may have formatting quirks.
 - **Gmail hard delete:** `trashMessage` moves messages to Trash (reversible). Permanent deletion requires the broader `https://mail.google.com/` scope and is not exposed in v0.1.
 - **Gmail attachment downloads:** `downloadMessageAttachment` saves one attachment per call and only in stdio mode. There is no bulk download yet.
