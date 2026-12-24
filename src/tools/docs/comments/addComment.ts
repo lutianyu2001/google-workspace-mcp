@@ -1,15 +1,17 @@
 import type { FastMCP } from 'fastmcp';
 import { UserError } from 'fastmcp';
 import { z } from 'zod';
-import { google } from 'googleapis';
-import { getDocsClient, getAuthClient } from '../../../clients.js';
+import { getDocsClient } from '../../../clients.js';
 import { DocumentIdParameter } from '../../../types.js';
+
+/** What Google takes for one comment, in bytes of UTF-8. */
+const MAX_COMMENT_BYTES = 2048;
 
 export function register(server: FastMCP) {
   server.addTool({
     name: 'addComment',
     description:
-      'Adds a comment to the document at the specified text range. Use listComments to retrieve the comment ID after creation. Note: programmatically created comments appear in the comments panel but may not show as anchored highlights in the document UI.',
+      'Adds a comment anchored to a text range of the document, highlighted there as one made in the Docs editor. Returns the comment ID.',
     parameters: DocumentIdParameter.extend({
       startIndex: z
         .number()
@@ -17,7 +19,16 @@ export function register(server: FastMCP) {
         .min(1)
         .describe('The starting index of the text range (inclusive, starts from 1).'),
       endIndex: z.number().int().min(1).describe('The ending index of the text range (exclusive).'),
-      content: z.string().min(1).describe('The text content of the comment.'),
+      content: z
+        .string()
+        .min(1)
+        .describe(
+          `The text content of the comment, at most ${MAX_COMMENT_BYTES} bytes of UTF-8 (about 680 Chinese characters).`
+        ),
+      tabId: z
+        .string()
+        .optional()
+        .describe('The ID of the tab the range is in. If not specified, the first tab.'),
     }).refine((data) => data.endIndex > data.startIndex, {
       message: 'endIndex must be greater than startIndex',
       path: ['endIndex'],
@@ -27,64 +38,42 @@ export function register(server: FastMCP) {
         `Adding comment to range ${args.startIndex}-${args.endIndex} in doc ${args.documentId}`
       );
 
+      const bytes = Buffer.byteLength(args.content, 'utf8');
+      if (bytes > MAX_COMMENT_BYTES) {
+        throw new UserError(
+          `The comment is ${bytes} bytes long and Google takes at most ${MAX_COMMENT_BYTES}. ` +
+            'Shorten it, or put the rest into a reply with replyToComment.'
+        );
+      }
+
       try {
-        // First, get the text content that will be quoted
-        const docsClient = await getDocsClient();
-        const doc = await docsClient.documents.get({ documentId: args.documentId });
-
-        // Extract the quoted text from the document
-        let quotedText = '';
-        const content = doc.data.body?.content || [];
-
-        for (const element of content) {
-          if (element.paragraph) {
-            const elements = element.paragraph.elements || [];
-            for (const textElement of elements) {
-              if (textElement.textRun) {
-                const elementStart = textElement.startIndex || 0;
-                const elementEnd = textElement.endIndex || 0;
-
-                // Check if this element overlaps with our range
-                if (elementEnd > args.startIndex && elementStart < args.endIndex) {
-                  const text = textElement.textRun.content || '';
-                  const startOffset = Math.max(0, args.startIndex - elementStart);
-                  const endOffset = Math.min(text.length, args.endIndex - elementStart);
-                  quotedText += text.substring(startOffset, endOffset);
-                }
-              }
-            }
-          }
-        }
-
-        // Use Drive API v3 for comments
-        const authClient = await getAuthClient();
-        const drive = google.drive({ version: 'v3', auth: authClient });
-
-        const response = await drive.comments.create({
-          fileId: args.documentId,
-          fields: 'id,content,quotedFileContent,author,createdTime,resolved',
+        // Not the Drive API's comments.create: Docs does not read the anchor given there and
+        // shows such a comment as one whose text was deleted.
+        const docs = await getDocsClient();
+        const response = await docs.documents.batchUpdate({
+          documentId: args.documentId,
           requestBody: {
-            content: args.content,
-            quotedFileContent: {
-              value: quotedText,
-              mimeType: 'text/html',
-            },
-            anchor: JSON.stringify({
-              r: args.documentId,
-              a: [
-                {
-                  txt: {
-                    o: args.startIndex - 1, // Drive API uses 0-based indexing
-                    l: args.endIndex - args.startIndex,
-                    ml: args.endIndex - args.startIndex,
+            requests: [
+              {
+                insertComment: {
+                  content: args.content,
+                  range: {
+                    startIndex: args.startIndex,
+                    endIndex: args.endIndex,
+                    ...(args.tabId ? { tabId: args.tabId } : {}),
                   },
                 },
-              ],
-            }),
+              },
+            ],
           },
         });
 
-        return `Comment added successfully. Comment ID: ${response.data.id}`;
+        // Google can answer 200 without having saved the comment.
+        const commentId = response.data.replies?.[0]?.insertComment?.commentThread?.commentId;
+        if (!commentId || response.data.commentUpdateState === 'ALL_FAILED_UNKNOWN_REASON') {
+          throw new Error('Google did not save the comment and gave no reason.');
+        }
+        return `Comment added successfully. Comment ID: ${commentId}`;
       } catch (error: any) {
         log.error(`Error adding comment: ${error.message || error}`);
         throw new UserError(`Failed to add comment: ${error.message || 'Unknown error'}`);

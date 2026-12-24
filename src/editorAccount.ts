@@ -61,6 +61,15 @@ export type Route =
   /** A change this module does not know. */
   | { kind: 'unknown' };
 
+/** The requests of a Docs batchUpdate that whoever may comment on a document may make. */
+const COMMENT_REQUESTS = new Set([
+  'insertComment',
+  'addCommentReply',
+  'updateCommentPost',
+  'deleteComment',
+  'deleteCommentReply',
+]);
+
 /** Decides which account sends a request, from its method, URL and JSON body. */
 export function routeRequest(method: string, url: string, body?: any): Route {
   if (/^(GET|HEAD|OPTIONS)$/i.test(method)) return { kind: 'main' };
@@ -79,7 +88,13 @@ export function routeRequest(method: string, url: string, body?: any): Route {
   if (service === 'docs') {
     if (/^\/v1\/documents\/?$/.test(pathname)) return { kind: 'create' };
     match = pathname.match(/^\/v1\/documents\/([^/:]+)/);
-    if (match) return files([match[1]]);
+    if (match) {
+      const requests: object[] = body?.requests ?? [];
+      const onlyComments =
+        requests.length > 0 &&
+        requests.every((request) => Object.keys(request).every((key) => COMMENT_REQUESTS.has(key)));
+      return files([match[1]], onlyComments ? 'canComment' : 'canEdit');
+    }
   }
 
   if (service === 'sheets') {

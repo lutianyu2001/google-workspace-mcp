@@ -560,7 +560,6 @@ Without `GOOGLE_MCP_PROFILE`, behavior is unchanged.
 
 ## Known Limitations
 
-- **Comment anchoring:** Programmatically created comments appear in the comment list but aren't visibly anchored to text in the Google Docs UI. This is a Google Drive API limitation.
 - **Sheets comment anchoring:** API-created spreadsheet comments can store anchor metadata, but Google Workspace editors treat Drive API anchors as unanchored comments. Use `createSheetsComment` with `includeCellLink=true` for a clickable link to the target cell, or `createSheetsCellNote` when the review text must be attached to the cell itself.
 - **Comment resolution:** Resolved status may not persist in the Google Docs UI.
 - **Converted documents:** Docs converted from Word may not support all API operations.

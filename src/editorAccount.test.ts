@@ -167,6 +167,26 @@ describe('which account sends a request', () => {
         drive(a).replies.create({ fileId: 'f', commentId: 'c', fields: 'id', requestBody: {} }),
       comment,
     ],
+    [
+      'documents.batchUpdate that only comments',
+      (a) =>
+        docs(a).documents.batchUpdate({
+          documentId: 'f',
+          requestBody: { requests: [{ insertComment: { content: 'c' } }] },
+        }),
+      comment,
+    ],
+    [
+      'documents.batchUpdate that comments and writes',
+      (a) =>
+        docs(a).documents.batchUpdate({
+          documentId: 'f',
+          requestBody: {
+            requests: [{ insertComment: { content: 'c' } }, { insertText: { text: 't' } }],
+          },
+        }),
+      edit('f'),
+    ],
     ['comments.delete', (a) => drive(a).comments.delete({ fileId: 'f', commentId: 'c' }), comment],
 
     [
