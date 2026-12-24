@@ -16,9 +16,13 @@
 //     content is written by the editor account.
 //   - Every other change: the editor account. A file it cannot change yet is shared
 //     with it first, by the main account.
+//   - A file that exists only while a tool runs, and the folder for such files (withMainAccount):
+//     the main account, which alone can delete them. The user has no use for them, so nothing is
+//     said about it.
 //   - A change Google does not let the editor account make: the main account, and
 //     the tool's answer says so. A change never goes under the user's name unsaid.
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { OAuth2Client } from 'google-auth-library';
 import {
   accountEmailOf,
@@ -137,6 +141,13 @@ export function routeRequest(method: string, url: string, body?: any): Route {
 // ---------------------------------------------------------------------------
 
 type Send = (options: any) => Promise<any>;
+
+const mainOnly = new AsyncLocalStorage<true>();
+
+/** Does all that `work` does as the main account. Only for files the server keeps for itself. */
+export function withMainAccount<T>(work: () => Promise<T>): Promise<T> {
+  return mainOnly.run(true, work);
+}
 
 export interface EditorRoutingOptions {
   editorEmail: string;
@@ -279,6 +290,7 @@ export function createEditorRouting(options: EditorRoutingOptions): Send {
   }
 
   return async (request: any) => {
+    if (mainOnly.getStore()) return main(request);
     const url = String(request.url);
     const route = routeRequest(request.method ?? 'GET', url, request.data);
     if (route.kind === 'main') return main(request);

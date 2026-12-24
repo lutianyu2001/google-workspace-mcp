@@ -102,6 +102,7 @@ src/tools/
 | `src/googleDocsApiHelpers.ts`   | Text range finding, batch update execution, style request builders |
 | `src/googleSheetsApiHelpers.ts` | A1 notation parsing, cell formatting, freeze, validation           |
 | `src/markdown-transformer/`     | Markdown parsing and bidirectional Google Docs conversion          |
+| `src/temporaryImage.ts`         | A local image in Drive while Docs or Slides copies it              |
 | `src/types.ts`                  | Zod schemas, hex color validation, shared type definitions         |
 | `src/logger.ts`                 | Leveled logger (debug/info/warn/error) writing to stderr           |
 

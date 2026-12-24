@@ -118,6 +118,8 @@ Tools across Google Docs, Sheets, and Drive. The changes they make can go throug
 | `updateSectionStyle`          | Update section style: flip orientation, margins                    |
 | `insertImage`                 | Insert images from URLs or local files                             |
 
+A local image goes into the Drive folder `MCP temporary images`, open to anyone with its link, while Google copies it into the file, and is then deleted. If it cannot be deleted, the link is closed and the answer says so.
+
 ### Comments
 
 | Tool             | Description                            |

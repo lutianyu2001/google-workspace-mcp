@@ -4,13 +4,13 @@ import { z } from 'zod';
 import { getDocsClient, getDriveClient, getScriptClient } from '../../clients.js';
 import { DocumentIdParameter } from '../../types.js';
 import * as GDocsHelpers from '../../googleDocsApiHelpers.js';
-import { logger } from '../../logger.js';
+import { withTemporaryImage } from '../../temporaryImage.js';
 
 export function register(server: FastMCP) {
   server.addTool({
     name: 'insertImage',
     description:
-      'Inserts an inline image into a Google Document. Provide either a publicly accessible URL or a local file path. Local files are automatically uploaded to Google Drive before insertion.',
+      'Inserts an inline image into a Google Document. Provide either a publicly accessible URL or a local file path. A local file is in Google Drive, open by link, only while it is being inserted.',
     parameters: DocumentIdParameter.extend({
       imageUrl: z
         .string()
@@ -21,7 +21,7 @@ export function register(server: FastMCP) {
         .string()
         .optional()
         .describe(
-          'Absolute path to a local image file (supports .jpg, .jpeg, .png, .gif, .bmp, .webp, .svg). The file will be uploaded to Google Drive.'
+          'Absolute path to a local image file (supports .jpg, .jpeg, .png, .gif, .bmp, .webp, .svg).'
         ),
       index: z
         .number()
@@ -54,108 +54,60 @@ export function register(server: FastMCP) {
           const targetTab = await GDocsHelpers.getDocumentTab(docs, args.documentId, args.tabId);
         }
 
-        // --- Apps Script path: local files when APPS_SCRIPT_DEPLOYMENT_ID is set ---
-        if (args.localImagePath && appsScriptDeploymentId) {
-          const drive = await getDriveClient();
-          const scriptClient = await getScriptClient();
-
-          log.info(`[AppsScript] Uploading ${args.localImagePath} to Drive (no public sharing)`);
-
-          let parentFolderId: string | undefined;
-          try {
-            const docInfo = await drive.files.get({
-              fileId: args.documentId,
-              fields: 'parents',
-              supportsAllDrives: true,
-            });
-            if (docInfo.data.parents && docInfo.data.parents.length > 0) {
-              parentFolderId = docInfo.data.parents[0];
-            }
-          } catch (folderError) {
-            log.warn(
-              `Could not determine document's parent folder, using Drive root: ${folderError}`
-            );
-          }
-
-          const driveFileId = await GDocsHelpers.uploadImageToDrive(
-            drive,
-            args.localImagePath,
-            parentFolderId,
-            true // skipPublicSharing
-          );
-
-          log.info(
-            `[AppsScript] Inserting image via marker at index ${args.index} (fileId: ${driveFileId})`
-          );
-
-          await GDocsHelpers.insertImageViaAppsScript(
+        const where = `at index ${args.index}${args.tabId ? ` in tab ${args.tabId}` : ''}`;
+        const insertFrom = async (url: string) => {
+          await GDocsHelpers.insertInlineImage(
             docs,
-            scriptClient,
-            appsScriptDeploymentId,
             args.documentId,
-            driveFileId,
+            url,
             args.index,
+            args.width,
+            args.height,
             args.tabId
           );
-
-          return `Successfully inserted local image at index ${args.index} via Apps Script${args.tabId ? ` in tab ${args.tabId}` : ''}.`;
-        }
-
-        // --- Standard path: public URL insertion via Docs API ---
-        let resolvedUrl: string;
-
-        if (args.localImagePath) {
-          const drive = await getDriveClient();
-          log.info(
-            `Uploading local image ${args.localImagePath} and inserting at index ${args.index} in doc ${args.documentId}${args.tabId ? ` (tab: ${args.tabId})` : ''}`
-          );
-
-          let parentFolderId: string | undefined;
-          try {
-            const docInfo = await drive.files.get({
-              fileId: args.documentId,
-              fields: 'parents',
-              supportsAllDrives: true,
-            });
-            if (docInfo.data.parents && docInfo.data.parents.length > 0) {
-              parentFolderId = docInfo.data.parents[0];
-            }
-          } catch (folderError) {
-            log.warn(
-              `Could not determine document's parent folder, using Drive root: ${folderError}`
-            );
-          }
-
-          resolvedUrl = await GDocsHelpers.uploadImageToDrive(
-            drive,
-            args.localImagePath,
-            parentFolderId,
-            false // explicit: needs public URL for Docs API insertion
-          );
-          log.info(`Image uploaded successfully, URL: ${resolvedUrl}`);
-        } else {
-          resolvedUrl = args.imageUrl!;
-          log.info(
-            `Inserting image from URL ${resolvedUrl} at index ${args.index} in doc ${args.documentId}${args.tabId ? ` (tab: ${args.tabId})` : ''}`
-          );
-        }
-
-        await GDocsHelpers.insertInlineImage(
-          docs,
-          args.documentId,
-          resolvedUrl,
-          args.index,
-          args.width,
-          args.height,
-          args.tabId
+        };
+        log.info(
+          `Inserting image ${args.localImagePath ?? args.imageUrl} ${where} of doc ${args.documentId}`
         );
+
+        let left = '';
+        if (args.localImagePath && appsScriptDeploymentId) {
+          // The script reads the upload as the user, so it stays private.
+          const scriptClient = await getScriptClient();
+          left = await withTemporaryImage(
+            await getDriveClient(),
+            args.localImagePath,
+            { openByLink: false },
+            ({ fileId }) =>
+              GDocsHelpers.insertImageViaAppsScript(
+                docs,
+                scriptClient,
+                appsScriptDeploymentId,
+                args.documentId,
+                fileId,
+                args.index,
+                args.tabId
+              )
+          );
+          return `Successfully inserted local image ${where} via Apps Script.${left}`;
+        }
+        if (args.localImagePath) {
+          left = await withTemporaryImage(
+            await getDriveClient(),
+            args.localImagePath,
+            { openByLink: true },
+            ({ url }) => insertFrom(url)
+          );
+        } else {
+          await insertFrom(args.imageUrl!);
+        }
 
         let sizeInfo = '';
         if (args.width && args.height) {
           sizeInfo = ` with size ${args.width}x${args.height}pt`;
         }
 
-        return `Successfully inserted image at index ${args.index}${sizeInfo}${args.tabId ? ` in tab ${args.tabId}` : ''}.`;
+        return `Successfully inserted image ${where}${sizeInfo}.${left}`;
       } catch (error: any) {
         log.error(`Error inserting image in doc ${args.documentId}: ${error.message || error}`);
         if (error instanceof UserError) throw error;

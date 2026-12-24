@@ -11,6 +11,7 @@ import {
   createEditorRouting,
   installEditorRouting,
   routeRequest,
+  withMainAccount,
   type Route,
 } from './editorAccount.js';
 import { addCallNote, resetLocalAuthForTests, wrapServerForLocalAuth } from './localAuth.js';
@@ -402,6 +403,17 @@ describe('sending a change', () => {
     });
     const request = change({ headers: new Headers({ 'content-type': 'application/json' }) });
     expect((await send(request)).data.by).toBe('main');
+  });
+
+  it('leaves a file that the same call deletes again to the main account, without a word', async () => {
+    const { send, log, editor } = fakeGoogle({});
+    const parts = await asToolCall(() =>
+      withMainAccount(async () => (await send(change())).data.by)
+    );
+    expect(parts).toEqual(['main']);
+    expect(log).toHaveLength(1);
+    expect(editor).not.toHaveBeenCalled();
+    expect((await send(change())).data.by).toBe('editor');
   });
 
   it('creates files as the main account, once the editor account is ready to fill them', async () => {
