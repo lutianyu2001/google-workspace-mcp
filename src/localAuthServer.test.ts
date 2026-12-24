@@ -111,6 +111,12 @@ describe.skipIf(!existsSync(entry))('authorization from inside the stdio server'
     expect(names).toContain('completeAuthorization');
   }, 30_000);
 
+  it('refuses a cursor it never gave out', async () => {
+    const { request } = await startServer();
+    const answer = await request('tools/list', { cursor: 'no-such-page' });
+    expect(answer.error?.code).toBe(-32602);
+  });
+
   it('answers a tool call with the consent URL, the same one each time', async () => {
     const { callTool } = await startServer();
 

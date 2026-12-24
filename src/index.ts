@@ -237,6 +237,7 @@ try {
 }
 
 try {
+  installCachedToolsListHandler(await buildCachedToolsListPayload(registeredTools));
   if (isRemote) {
     logger.info('Starting in remote mode (httpStream + MCP OAuth 2.1)...');
     registerLandingPage(server, registeredTools.length);
@@ -256,9 +257,7 @@ try {
   } else {
     logger.info('Starting Ultimate Google Docs & Sheets MCP server...');
 
-    const cachedToolsList = await buildCachedToolsListPayload(registeredTools);
     await server.start({ transportType: 'stdio' as const });
-    installCachedToolsListHandler(server, cachedToolsList);
     logger.info('MCP Server running using stdio. Awaiting client connection...');
 
     // Warm up the Google client *after* the transport is live, and never let it

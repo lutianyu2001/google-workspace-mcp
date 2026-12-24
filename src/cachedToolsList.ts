@@ -1,11 +1,9 @@
-// FastMCP's default tools/list handler runs toJsonSchema() for every tool on every request.
-// Hosts that poll tools/list frequently (or many concurrent sessions) then burn a full CPU core.
-// We precompute the list once before stdio connects, then replace the handler to return that snapshot.
+// The server's tools/list answer: built once at startup, so that every request, also from a
+// host that polls, gets the same list at no cost.
 
-import { ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import type { FastMCP } from 'fastmcp';
+import { ErrorCode, ListToolsRequestSchema, McpError } from '@modelcontextprotocol/sdk/types.js';
+import { FastMCPSession, type FastMCP } from 'fastmcp';
 import { toJsonSchema } from 'xsschema';
-import { logger } from './logger.js';
 
 type AddToolArg = Parameters<FastMCP['addTool']>[0];
 
@@ -36,16 +34,23 @@ export async function buildCachedToolsListPayload(tools: AddToolArg[]) {
   };
 }
 
+/**
+ * Makes every session answer tools/list with the snapshot. Called before the server
+ * starts, since a host asks for the list right after the handshake, while
+ * FastMCP's start() is still setting the session up.
+ */
 export function installCachedToolsListHandler(
-  server: FastMCP,
   listPayload: Awaited<ReturnType<typeof buildCachedToolsListPayload>>
 ): void {
-  const session = server.sessions[0];
-  if (!session) {
-    logger.warn('No MCP session; skipping tools/list cache install.');
-    return;
-  }
-
-  session.server.setRequestHandler(ListToolsRequestSchema, async () => listPayload);
-  logger.debug(`Installed cached tools/list (${listPayload.tools.length} tools).`);
+  const connect = FastMCPSession.prototype.connect;
+  FastMCPSession.prototype.connect = function (transport) {
+    this.server.setRequestHandler(ListToolsRequestSchema, async ({ params }) => {
+      // The list is one page and names no next one, so no cursor came from here.
+      if (params?.cursor) {
+        throw new McpError(ErrorCode.InvalidParams, `Unknown cursor: ${params.cursor}`);
+      }
+      return listPayload;
+    });
+    return connect.call(this, transport);
+  };
 }
