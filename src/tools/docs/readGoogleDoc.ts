@@ -180,7 +180,8 @@ export function register(server: FastMCP) {
           // The Docs API may be blocked by Workspace admin policy even when the Drive API is
           // accessible. Fall back to drive.files.export() for plain-text format, which uses
           // the Drive API and respects supportsAllDrives for Shared Drive documents.
-          if (!args.format || args.format === 'text') {
+          // The export has no tab IDs, so it cannot stand in for a single tab.
+          if (!args.tabId && (!args.format || args.format === 'text')) {
             try {
               log.info(
                 `Docs API returned 403, falling back to Drive export for ${args.documentId}`

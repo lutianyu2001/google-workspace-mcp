@@ -89,3 +89,12 @@ describe('a tabId the document does not have', () => {
     );
   });
 });
+
+describe('readDocument when the Docs API is refused', () => {
+  it('does not pass the export of the whole document off as one tab', async () => {
+    get.mockRejectedValue(Object.assign(new Error('forbidden'), { code: 403 }));
+    exportFile.mockResolvedValue({ data: 'every tab' });
+    expect(await run(readDocument, {})).toEqual(['Content (9 characters):\n---\nevery tab']);
+    await expect(run(readDocument, { tabId: 't.1' })).rejects.toThrow('Permission denied');
+  });
+});
