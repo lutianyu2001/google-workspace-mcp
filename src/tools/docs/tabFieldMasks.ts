@@ -78,6 +78,10 @@ export const HEADING_BODY_FIELDS =
 export const SMART_CHIP_BODY_FIELDS =
   'body(content(paragraph(elements(startIndex,endIndex,dateElement(dateId,dateElementProperties),richLink(richLinkId,richLinkProperties),person(personId,personProperties))),table(tableRows(tableCells(content(paragraph(elements(startIndex,endIndex,dateElement(dateId,dateElementProperties),richLink(richLinkId,richLinkProperties),person(personId,personProperties)))))))))';
 
+/** Index ranges of the body's elements, and which of them are paragraphs. */
+export const PARAGRAPH_RANGE_BODY_FIELDS =
+  'body(content(startIndex,endIndex,paragraph(paragraphStyle(namedStyleType))))';
+
 /**
  * Returns the correct fields string for a documents.get call.
  * When tabId is set, wraps bodyFields in a tabs field mask.

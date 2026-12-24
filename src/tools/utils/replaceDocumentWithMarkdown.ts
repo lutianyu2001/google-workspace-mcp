@@ -10,7 +10,7 @@ import {
   insertMarkdown,
   formatInsertResult,
 } from '../../markdown-transformer/index.js';
-import { BODY_RANGE, TAB_BODY_RANGE_FIELDS, buildTabReadFields } from '../docs/tabFieldMasks.js';
+import { PARAGRAPH_RANGE_BODY_FIELDS, buildTabReadFields } from '../docs/tabFieldMasks.js';
 
 export function register(server: FastMCP) {
   server.addTool({
@@ -27,7 +27,7 @@ export function register(server: FastMCP) {
         .boolean()
         .optional()
         .default(false)
-        .describe('If true, preserves the first heading/title and replaces content after it.'),
+        .describe('If true, keeps the first paragraph (the title) and replaces what follows it.'),
       tabId: z
         .string()
         .optional()
@@ -61,7 +61,7 @@ export function register(server: FastMCP) {
           suggestionsViewMode: args.suggestMode
             ? 'SUGGESTIONS_INLINE'
             : 'PREVIEW_WITHOUT_SUGGESTIONS',
-          fields: buildTabReadFields(BODY_RANGE, args.tabId),
+          fields: buildTabReadFields(`documentTab(${PARAGRAPH_RANGE_BODY_FIELDS})`, args.tabId),
         });
 
         // 2. Calculate replacement range
@@ -75,13 +75,8 @@ export function register(server: FastMCP) {
         let endIndex = bodyContent[bodyContent.length - 1].endIndex! - 1;
 
         if (args.preserveTitle) {
-          // Find first content element that's a heading or paragraph
-          for (const element of bodyContent) {
-            if (element.paragraph && element.endIndex) {
-              startIndex = element.endIndex;
-              break;
-            }
-          }
+          const title = bodyContent.find((element: any) => element.paragraph);
+          if (title) startIndex = title.endIndex!;
         }
 
         // 3. Delete existing content
@@ -108,6 +103,23 @@ export function register(server: FastMCP) {
             { suggestMode: args.suggestMode }
           );
           log.info(`Delete complete.`);
+        }
+
+        // A title that is also the last paragraph needs one after it to insert into
+        if (startIndex > endIndex) {
+          await GDocsHelpers.executeBatchUpdate(
+            docs,
+            args.documentId,
+            [
+              {
+                insertText: {
+                  location: { index: endIndex, ...(args.tabId ? { tabId: args.tabId } : {}) },
+                  text: '\n',
+                },
+              },
+            ],
+            { suggestMode: args.suggestMode }
+          );
         }
 
         // 4. Convert markdown and insert, resetting the last paragraph, which now follows the

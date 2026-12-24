@@ -71,6 +71,25 @@ describe('replaceDocumentWithMarkdown', () => {
   });
 });
 
+describe('replaceDocumentWithMarkdown with preserveTitle', () => {
+  it.each([undefined, 't.1'])('keeps the first paragraph (tab %s)', async (tabId) => {
+    await call('replaceDocumentWithMarkdown', { markdown: 'New', preserveTitle: true, tabId });
+    expect(requests()[0].deleteContentRange.range).toMatchObject({ startIndex: 7, endIndex: 19 });
+    expect(insertions()[0]).toEqual([7, 'New']);
+    expect(plainParagraphs()).toEqual([[7, 12]]);
+  });
+
+  it('adds a paragraph after a title that is all the document has', async () => {
+    content = [{ endIndex: 1, sectionBreak: {} }, paragraph(1, 7)];
+    await call('replaceDocumentWithMarkdown', { markdown: 'New', preserveTitle: true });
+    expect(requests().some((r) => r.deleteContentRange)).toBe(false);
+    expect(insertions().slice(0, 2)).toEqual([
+      [6, '\n'],
+      [7, 'New'],
+    ]);
+  });
+});
+
 describe('replaceRangeWithMarkdown', () => {
   it('leaves the following paragraph alone', async () => {
     await call('replaceRangeWithMarkdown', { startIndex: 1, endIndex: 7, markdown: 'New' });
