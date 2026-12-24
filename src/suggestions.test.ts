@@ -115,4 +115,28 @@ describe('fetchDocSuggestions without thread metadata', () => {
       ['s.nested', 't.1'],
     ]);
   });
+
+  it('finds them in lists and images, also when Google answers without the threads', async () => {
+    const data = {
+      tabs: [
+        {
+          tabProperties: { tabId: 't.0' },
+          documentTab: {
+            body: { content: [] },
+            lists: { l: { suggestedInsertionId: 's.list' } },
+            inlineObjects: { o: { suggestedDeletionIds: ['s.image'] } },
+          },
+        },
+      ],
+    };
+    const { suggestions, previewDegraded } = await fetchDocSuggestions(
+      { documents: { get: vi.fn().mockResolvedValue({ data }) } } as any,
+      'doc1'
+    );
+    expect(previewDegraded).toBe(true);
+    expect([...suggestions].map(([id, s]) => [id, s.types])).toEqual([
+      ['s.list', ['insertion']],
+      ['s.image', ['deletion']],
+    ]);
+  });
 });

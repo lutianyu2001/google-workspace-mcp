@@ -217,6 +217,27 @@ describe('readPresentation', () => {
     await expect(numbers(['4'])).rejects.toThrow('There is no slide "4"');
   });
 
+  it('names images, videos, lines, charts, word art and what it does not know', async () => {
+    const box = at(1, 2, 3, 4);
+    deck.slides[2].pageElements = [
+      { objectId: 'i', ...box, image: { sourceUrl: 'https://e.com/a.png' }, title: 'A cat' },
+      { objectId: 'v', ...box, video: { url: 'https://e.com/v' } },
+      { objectId: 'l', ...box, line: {} },
+      { objectId: 'w', ...box, wordArt: { renderedText: 'Wow' } },
+      { objectId: 'c', ...box, sheetsChart: { spreadsheetId: 'sheet', chartId: 7 } },
+      { objectId: 'x', ...box },
+    ] as any;
+    const lines = (await call('readPresentation', { slides: ['3'] })).split('\n');
+    expect(lines.filter((line: string) => line.startsWith('  [')).slice(0, 6)).toEqual([
+      '  [i] image 1,2 3x4 alt "A cat": https://e.com/a.png',
+      '  [v] video 1,2 3x4: https://e.com/v',
+      '  [l] line 1,2 3x4',
+      '  [w] word art 1,2 3x4: "Wow"',
+      '  [c] chart 1,2 3x4: 7 of spreadsheet sheet',
+      '  [x] element 1,2 3x4',
+    ]);
+  });
+
   it('gives raw data only of named slides', async () => {
     await expect(call('readPresentation', { format: 'json' })).rejects.toThrow('needs `slides`');
     slides.presentations.pages.get.mockResolvedValue({ data: { objectId: 's2' } });
@@ -395,6 +416,44 @@ describe('addSlides', () => {
     ]);
   });
 
+  it.each([
+    [{}, 'BLANK'],
+    [{ title: 'T' }, 'TITLE_ONLY'],
+    [{ title: 'T', subtitle: 'S' }, 'TITLE'],
+    [{ title: 'T', body: ['b'] }, 'TITLE_AND_BODY'],
+    [{ body: ['b', 'c'] }, 'TITLE_AND_TWO_COLUMNS'],
+  ])('takes for %j the layout %s', async (wanted, name) => {
+    const types: [string, number?][] = [['TITLE'], ['SUBTITLE'], ['BODY', 0], ['BODY', 1]];
+    deck.layouts = ['BLANK', 'TITLE_ONLY', 'TITLE', 'TITLE_AND_BODY', 'TITLE_AND_TWO_COLUMNS'].map(
+      (each) => layout(each, each, types)
+    );
+    await call('addSlides', { slides: [wanted] });
+    expect(sent()[0].createSlide.slideLayoutReference).toEqual({ layoutId: name });
+  });
+
+  it('takes the layout of the master its neighbor has, where several share a name', async () => {
+    deck.layouts.unshift(layout('other', 'TITLE_AND_BODY', [], { masterObjectId: 'm2' }));
+    await call('addSlides', { slides: [{ body: ['b'] }] });
+    expect(sent()[0].createSlide.slideLayoutReference).toEqual({ layoutId: 'l1' });
+  });
+
+  it('puts bullets on the body only, and slides one after the other', async () => {
+    const wanted = { title: 'T', body: ['b'], bullets: true };
+    const answer = await call('addSlides', { slides: [wanted, wanted], position: 4 });
+    const slidesMade = sent().filter((request) => request.createSlide);
+    expect(slidesMade.map((request) => request.createSlide.insertionIndex)).toEqual([3, 4]);
+    expect(answer).toMatch(/^Slide 4 .*\nSlide 5 /m);
+    const bodies = sent().filter((request) => request.insertText?.text === 'b');
+    const bulleted = sent().filter((request) => request.createParagraphBullets);
+    expect(bulleted.map((request) => request.createParagraphBullets.objectId)).toEqual(
+      bodies.map((request) => request.insertText.objectId)
+    );
+  });
+
+  it('refuses a position behind the end', async () => {
+    await expect(call('addSlides', { slides: [{}], position: 5 })).rejects.toThrow('at most 4');
+  });
+
   it("finds a theme's own layout by the name the editor shows", async () => {
     await call('addSlides', { slides: [{ layout: 'quote', title: 'T' }] });
     expect(sent()[0].createSlide).toMatchObject({
@@ -457,6 +516,18 @@ describe('arrangeSlides', () => {
     expect(() => moveRequests([...'abc'], ['a'], 4)).toThrow('at most 3');
   });
 
+  it('moves only to a position that is named, and says where the slides are then', async () => {
+    const move = { action: 'move', slides: ['s3'] };
+    await expect(call('arrangeSlides', move)).rejects.toThrow('needs `position`');
+    expect(batchUpdate).not.toHaveBeenCalled();
+    batchUpdate.mockImplementationOnce(async () => {
+      deck.slides = [deck.slides[0], deck.slides[2], deck.slides[1]];
+      return { data: {} };
+    });
+    expect(await call('arrangeSlides', { ...move, position: 2 })).toBe('Moved. Now slide 2 [s3].');
+    expect(moved(['s1', 's2', 's3'], sent())).toEqual(['s1', 's3', 's2']);
+  });
+
   it('duplicates slides to a place of their own', async () => {
     await call('arrangeSlides', { action: 'duplicate', slides: ['1', '2'], position: 1 });
     const copies = sent()
@@ -486,6 +557,27 @@ describe('placing elements', () => {
     expect(box.width).toBeCloseTo(100);
     expect(box.height).toBeCloseTo(100);
     expect(box.rotation).toBe(90);
+  });
+
+  it.each([
+    [{ width: 50 }, { width: 50, height: 25 }],
+    [{ height: 100 }, { width: 200, height: 100 }],
+    [
+      { width: 10, height: 10 },
+      { width: 10, height: 10 },
+    ],
+  ])('keeps the proportions of an image given only one side: %j', async (given, expected) => {
+    const image = { objectId: 'pic', ...at(5, 6, 100, 50), image: {} };
+    deck.slides[2].pageElements = [image] as any;
+    await call('placeSlideElement', { objectId: 'pic', ...given });
+    const { transform } = sent()[0].updatePageElementTransform;
+    expect(boxOf({ ...image, transform })).toEqual({ x: 5, y: 6, ...expected, rotation: 0 });
+  });
+
+  it('refuses an element that is not there', async () => {
+    await expect(call('placeSlideElement', { objectId: 'nope', x: 1 })).rejects.toThrow(
+      'No slide has an element "nope"'
+    );
   });
 
   it('refuses what Google cannot do', async () => {
@@ -544,6 +636,16 @@ describe('addSlideElement', () => {
     await call('addSlideElement', { slide: 's1', text: '', shape: 'ellipse' });
     expect(sent(1)).toHaveLength(1);
     expect(sent(1)[0].createShape.shapeType).toBe('ELLIPSE');
+  });
+
+  it('does not lose an image that was added but not placed', async () => {
+    slides.presentations.pages.get.mockRejectedValue(new Error('gone'));
+    const answer = await call('addSlideElement', {
+      slide: '1',
+      imageUrl: 'https://example.com/a.png',
+    });
+    expect(answer).toContain(`[${sent()[0].createImage.objectId}]`);
+    expect(answer).toContain('could not be placed (gone). Do not add it again');
   });
 
   it('takes exactly one kind of content', async () => {
@@ -632,9 +734,14 @@ describe('the other tools', () => {
     });
     expect(answer).toContain('Created presentation new');
     expect(slides.presentations.create).not.toHaveBeenCalled();
+    expect(create.mock.calls).toMatchObject([
+      [{ requestBody: { name: 'T', parents: ['folder'] }, supportsAllDrives: true }],
+    ]);
 
     slides.presentations.get.mockRejectedValueOnce(new Error('no'));
     expect(await call('createPresentation', { title: 'T' })).toContain('Do not create it again');
+    expect(slides.presentations.create.mock.calls[0][0].requestBody).toEqual({ title: 'T' });
+    expect(create).toHaveBeenCalledTimes(1);
   });
 
   it('passes requests through and gives back what Google answered', async () => {
@@ -649,6 +756,15 @@ describe('the other tools', () => {
       'Applied 2 request(s). Replies: [{"createLine":{"objectId":"line1"}}]'
     );
     expect(sent()).toEqual(requests);
+  });
+
+  it('does not pass comments off as saved when Google did not save them', async () => {
+    batchUpdate.mockResolvedValueOnce({
+      data: { commentUpdateState: 'ALL_FAILED_UNKNOWN_REASON' },
+    });
+    await expect(
+      call('batchUpdatePresentation', { requests: [{ insertComment: {} }] })
+    ).rejects.toThrow('did not save the comments');
   });
 
   it('deletes slides and elements', async () => {

@@ -66,6 +66,18 @@ describe('which account sends a request', () => {
       { kind: 'main' },
     ],
     [
+      'values.batchGetByDataFilter',
+      (a) =>
+        sheets(a).spreadsheets.values.batchGetByDataFilter({ spreadsheetId: 'f', requestBody: {} }),
+      { kind: 'main' },
+    ],
+    [
+      'developerMetadata.search',
+      (a) =>
+        sheets(a).spreadsheets.developerMetadata.search({ spreadsheetId: 'f', requestBody: {} }),
+      { kind: 'main' },
+    ],
+    [
       'presentations.get',
       (a) => slides(a).presentations.get({ presentationId: 'f' }),
       { kind: 'main' },
@@ -96,6 +108,11 @@ describe('which account sends a request', () => {
     [
       'files.copy',
       (a) => drive(a).files.copy({ fileId: 'f', requestBody: {} }),
+      { kind: 'create' },
+    ],
+    [
+      'spreadsheets.create',
+      (a) => sheets(a).spreadsheets.create({ requestBody: {} }),
       { kind: 'create' },
     ],
     [
@@ -260,18 +277,30 @@ function fakeGoogle(file: {
   editorCanEdit?: boolean;
   canShare?: boolean;
   mimeType?: string;
+  /** Throws to refuse the sharing. */
+  share?: () => void;
+  /** How often the editor account still finds no access after the sharing. */
+  slow?: number;
   /** Answers a change; throws to refuse it. */
   change?: (who: string, request: any) => void;
 }) {
   const log: string[] = [];
   let shared = file.editorCanEdit ?? false;
+  let slow = file.slow ?? 0;
   const as = (who: 'main' | 'editor') => async (request: any) => {
     const url = new URL(request.url);
     const method = request.method;
     log.push(`${who} ${method} ${url.pathname}`);
     if (method === 'GET') {
+      // Without these Drive finds no file on a shared drive, and names no capabilities.
+      if (url.pathname.startsWith('/drive/')) {
+        expect(request.params).toMatchObject({
+          fields: expect.stringContaining('capabilities('),
+          supportsAllDrives: true,
+        });
+      }
       if (who === 'editor') {
-        if (!shared) throw refusal(404, 'File not found');
+        if (!shared || slow-- > 0) throw refusal(404, 'File not found');
         return { data: { capabilities: { canEdit: true, canComment: true } } };
       }
       return {
@@ -285,6 +314,7 @@ function fakeGoogle(file: {
     if (who === 'main' && url.pathname.endsWith('/permissions')) {
       expect(request.data).toEqual({ type: 'user', role: 'writer', emailAddress: EDITOR });
       expect(request.params.sendNotificationEmail).toBe(false);
+      file.share?.();
       shared = true;
       return { data: { id: 'p' } };
     }
@@ -297,7 +327,7 @@ function fakeGoogle(file: {
     main: as('main'),
     mainEmail: async () => MAIN,
     editor,
-    shareWaits: [0],
+    shareWaits: [0, 1, 1],
   });
   return { send, log, editor };
 }
@@ -377,6 +407,55 @@ describe('sending a change', () => {
     const parts = await asToolCall(async () => (await send(change())).data.by);
     expect(parts[0]).toBe('main');
     expect(parts[1]).toContain('protected cell');
+  });
+
+  it('waits until the sharing has reached the editor account', async () => {
+    const { send, log } = fakeGoogle({ slow: 2 });
+    expect((await send(change())).data.by).toBe('editor');
+    expect(log.slice(-4)).toEqual([
+      ...Array(3).fill('editor GET /drive/v3/files/f'),
+      'editor POST /v1/documents/f:batchUpdate',
+    ]);
+  });
+
+  it('is done by the main account, said aloud, when Google refuses the sharing', async () => {
+    const { send } = fakeGoogle({
+      share: () => {
+        throw refusal(403, 'Sharing outside the organization is off');
+      },
+    });
+    const parts = await asToolCall(async () => (await send(change())).data.by);
+    expect(parts[0]).toBe('main');
+    expect(parts[1]).toContain('Sharing outside the organization is off');
+  });
+
+  it('is not made at all when the sharing fails for another reason', async () => {
+    const { send, log } = fakeGoogle({
+      share: () => {
+        throw refusal(503, 'Backend Error');
+      },
+    });
+    await expect(send(change())).rejects.toThrow('Backend Error');
+    expect(log.filter((line) => line.endsWith(':batchUpdate'))).toEqual([]);
+  });
+
+  it('is done by the main account, said aloud, when the server does not know it', async () => {
+    const { send } = fakeGoogle({ editorCanEdit: true });
+    const request = { method: 'POST', url: 'https://www.googleapis.com/drive/v3/new-thing' };
+    const parts = await asToolCall(async () => (await send(request)).data.by);
+    expect(parts[0]).toBe('main');
+    expect(parts[1]).toContain('does not know how');
+  });
+
+  it('is not sent a second time once its content was streamed', async () => {
+    const { send, log } = fakeGoogle({
+      editorCanEdit: true,
+      change: () => {
+        throw refusal(403, 'no');
+      },
+    });
+    await expect(send(change({ data: Readable.from(['x']) }))).rejects.toThrow('no');
+    expect(log.filter((line) => line.startsWith('main'))).toEqual([]);
   });
 
   it('fails without a claim about accounts when the request itself is wrong', async () => {
@@ -658,6 +737,18 @@ describe('the editor account of this machine', () => {
 });
 
 describe('notes of a tool call', () => {
+  it.each([
+    ['content parts', { content: [{ type: 'text', text: 'a' }] }],
+    ['a single part', { type: 'text', text: 'a' }],
+    ['text', 'a'],
+  ])('come after %s', async (_name, result) => {
+    const execute = async () => {
+      addCallNote('note');
+      return result;
+    };
+    expect(await asToolCall(execute)).toEqual(['a', 'note']);
+  });
+
   it('reach the user also when the call fails', async () => {
     const error = await asToolCall(async () => {
       addCallNote('"Report" is now shared.');

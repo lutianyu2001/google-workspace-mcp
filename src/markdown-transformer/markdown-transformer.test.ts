@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { convertMarkdownToRequests } from './markdownToDocs.js';
 import { docsJsonToMarkdown } from './docsToMarkdown.js';
+import { runsToMarkdown } from './inlineMarkdown.js';
 import type { docs_v1 } from 'googleapis';
 
 // The requests that style the content, without those that first reset it (fields '*').
@@ -1726,6 +1727,33 @@ describe('Docs to Markdown Conversion', () => {
 // ============================================================
 // Google Docs JSON -> Markdown -> Google Docs Requests
 // ============================================================
+
+describe('Styles that markdown cannot express where they stand', () => {
+  it('are left out alone, the others kept', () => {
+    const struck = { bold: true, strikethrough: true };
+    expect(
+      runsToMarkdown(
+        [{ text: 'a' }, { text: 'b', ...struck }, { text: ' ' }, { text: 'c', italic: true }],
+        ''
+      )
+    ).toBe('a~~b~~ *c*');
+    expect(
+      runsToMarkdown(
+        [{ text: 'c', bold: true }, { text: ' ' }, { text: 'b', ...struck }, { text: 'a' }],
+        ''
+      )
+    ).toBe('**c** ~~b~~a');
+  });
+
+  it('are left out where they stand on punctuation alone inside a word', () => {
+    expect(
+      runsToMarkdown(
+        [{ text: 'a' }, { text: '$', bold: true }, { text: 'b ' }, { text: 'fine', italic: true }],
+        ''
+      )
+    ).toBe('a$b *fine*');
+  });
+});
 
 describe('Styled text read as markdown and written back', () => {
   type Run = [text: string, style?: object];

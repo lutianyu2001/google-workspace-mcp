@@ -53,7 +53,10 @@ function fakeDrive() {
       delete: does('delete', ({ fileId }) => void (get(fileId) && files.delete(fileId))),
     },
     permissions: {
-      create: does('open', ({ fileId }) => void (get(fileId).open = true)),
+      create: does('open', ({ fileId, requestBody }) => {
+        expect(requestBody).toEqual({ role: 'reader', type: 'anyone' });
+        get(fileId).open = true;
+      }),
       delete: does('close', ({ fileId, permissionId }) => {
         expect(permissionId).toBe('anyoneWithLink');
         get(fileId).open = false;
@@ -135,10 +138,26 @@ describe('a local image on its way into a document', () => {
     );
     expect(google.log).toEqual([]);
   });
+
+  it('is deleted again when Drive gives no link to it', async () => {
+    google.drive.files.get.mockImplementation(async () => ({ data: {} }));
+    const use = vi.fn();
+    await expect(withTemporaryImage(google.drive, IMAGE, open, use)).rejects.toThrow('no link');
+    expect(use).not.toHaveBeenCalled();
+    expect([...google.files.values()]).toEqual(google.folders());
+  });
 });
 
 describe('the folder', () => {
   const insert = () => withTemporaryImage(google.drive, IMAGE, open, async () => {});
+
+  it('is not made a second time when Drive cannot say whether it is there', async () => {
+    await insert();
+    google.drive.files.get.mockRejectedValueOnce(refusal('Backend Error', 503));
+    await expect(insert()).rejects.toThrow('Backend Error');
+    await insert();
+    expect(google.folders()).toHaveLength(1);
+  });
 
   it('is made once, also by calls side by side', async () => {
     await Promise.all([insert(), insert(), insert()]);

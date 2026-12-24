@@ -4,8 +4,16 @@ const get = vi.fn();
 const batchUpdate = vi.fn();
 const exportFile = vi.fn();
 
+/** As Google does, gives the tabs only to a request that asks for their content. */
+const getAsGoogle = async (params: any) => {
+  const answer = await get(params);
+  if (params.includeTabsContent) return answer;
+  const { tabs: _tabs, ...data } = answer.data;
+  return { ...answer, data };
+};
+
 vi.mock('../../clients.js', () => ({
-  getDocsClient: vi.fn(async () => ({ documents: { get, batchUpdate } })),
+  getDocsClient: vi.fn(async () => ({ documents: { get: getAsGoogle, batchUpdate } })),
   getDriveClient: vi.fn(async () => ({ files: { export: exportFile } })),
 }));
 
@@ -215,6 +223,45 @@ describe('a call without a tabId on a document with several tabs', () => {
   });
 });
 
+describe('readDocument with a maxLength', () => {
+  it.each([
+    ['text', 'alpha\n', '4 more characters'],
+    ['markdown', 'alpha', 'Markdown truncated to 2 chars of 5 total'],
+    ['json', '{', 'JSON truncated'],
+  ])('cuts the %s and says so', async (format, whole, said) => {
+    get.mockResolvedValue({ data: { tabs: [tab('t.0', 'alpha\n')] } });
+    const [answer] = await run(readDocument, { format, maxLength: 2 });
+    expect(answer).toContain(whole.slice(0, 2));
+    expect(answer).not.toContain('alp');
+    expect(answer).toContain(said);
+  });
+});
+
+describe('text put at the end or in place of the old', () => {
+  const requests = () => batchUpdate.mock.calls.flatMap(([call]) => call.requestBody.requests);
+  const inserted = () => requests().find((request) => request.insertText).insertText;
+
+  it('goes before the last line break of the tab', async () => {
+    get.mockResolvedValue({
+      data: { tabs: [tab('t.0', 'alpha\n', [tab('t.1', 'longer text\n')])] },
+    });
+    await run(appendText, { text: 'x' });
+    expect(inserted()).toEqual({ location: { index: 6 }, text: '\nx' });
+    batchUpdate.mockClear();
+    await run(appendText, { text: 'x', tabId: 't.1' });
+    expect(inserted()).toEqual({ location: { index: 12, tabId: 't.1' }, text: '\nx' });
+  });
+
+  it('replaces all but the last line break, in the tab asked for', async () => {
+    get.mockResolvedValue({ data: { tabs: [tab('t.0', 'a\n'), tab('t.1', 'alpha\n')] } });
+    await run(replaceDocumentWithMarkdown, { markdown: 'x', tabId: 't.1' });
+    expect(requests()[0]).toEqual({
+      deleteContentRange: { range: { startIndex: 1, endIndex: 6, tabId: 't.1' } },
+    });
+    expect(inserted().location).toEqual({ index: 1, tabId: 't.1' });
+  });
+});
+
 describe('listTabs with includeContent', () => {
   it('gives the length of every tab, nested ones too, from the end index of its body', async () => {
     const withEnd = (tabId: string, endIndex: number, childTabs: unknown[] = []) => ({
@@ -252,6 +299,15 @@ describe('deleteTab', () => {
     expect(await run(deleteTab, { tabId: 't.0' })).toEqual([
       'Successfully deleted tab "One" (t.0).',
     ]);
+  });
+
+  it.each([
+    [404, 'Document not found (ID: doc1).'],
+    [403, 'Permission denied for document (ID: doc1).'],
+    [500, 'Failed to delete tab: broken'],
+  ])('reports a %i', async (code, message) => {
+    get.mockRejectedValue(Object.assign(new Error('broken'), { code }));
+    await expect(run(deleteTab, { tabId: 't.1' })).rejects.toThrow(message);
   });
 
   it('changes nothing for a tab that is not there', async () => {
