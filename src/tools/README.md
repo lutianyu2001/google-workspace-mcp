@@ -37,3 +37,5 @@ Each domain folder contains:
 1. Create a new file in the appropriate domain folder (e.g., `docs/myNewTool.ts`)
 2. Export a `register(server: FastMCP)` function that calls `server.addTool({...})`
 3. Import and call it from the domain's `index.ts` router
+
+A parameter's zod schema is listed to hosts in the form Gemini accepts (`src/toolSchema.ts`). The value type of a `z.record()` cannot be listed, so give it in the parameter's description. `src/toolSchema.test.ts` fails on a schema that has no such form.

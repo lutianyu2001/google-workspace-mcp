@@ -4,6 +4,7 @@
 import { ErrorCode, ListToolsRequestSchema, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { FastMCPSession, type FastMCP } from 'fastmcp';
 import { toJsonSchema } from 'xsschema';
+import { toPortableSchema } from './toolSchema.js';
 
 type AddToolArg = Parameters<FastMCP['addTool']>[0];
 
@@ -26,13 +27,9 @@ export async function buildCachedToolsListPayload(tools: AddToolArg[]) {
       tools.map(async (tool) => ({
         annotations: tool.annotations,
         description: tool.description,
-        inputSchema: tool.parameters
-          ? await toJsonSchema(tool.parameters)
-          : {
-              additionalProperties: false,
-              properties: {},
-              type: 'object' as const,
-            },
+        inputSchema: toPortableSchema(
+          tool.parameters ? await toJsonSchema(tool.parameters) : { type: 'object', properties: {} }
+        ),
         name: tool.name,
       }))
     ),

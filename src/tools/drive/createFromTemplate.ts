@@ -22,7 +22,7 @@ export function register(server: FastMCP) {
         .record(z.string())
         .optional()
         .describe(
-          'Key-value pairs for text replacements in the template (e.g., {"{{NAME}}": "John Doe", "{{DATE}}": "2024-01-01"}).'
+          'Text replacements in the template, as placeholder: string pairs (e.g., {"{{NAME}}": "John Doe", "{{DATE}}": "2024-01-01"}).'
         ),
     }),
     execute: async (args, { log }) => {
