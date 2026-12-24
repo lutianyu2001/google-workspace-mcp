@@ -442,7 +442,7 @@ Pass your Google Cloud OAuth client credentials as environment variables:
 
 ### Authorizing From a Conversation
 
-When a tool call finds the local (stdio) server without a usable authorization, because none was saved or because Google rejected the saved one (revoked, expired or replaced), the call is answered with the authorization URL in place of a result, and your MCP client shows it to you. Open the URL in a browser on any device and approve:
+When a tool call finds the local (stdio) server without a usable authorization, because none was saved or because Google rejected the saved one (revoked, expired or replaced), the call is answered with the authorization URL in place of a result, and your MCP client shows it to you. Open the URL in a browser on any device and approve; it is also sent to the clipboard of the terminal your MCP client runs in (OSC 52), where the terminal allows that:
 
 - **Browser on the machine the server runs on:** the authorization completes by itself. Ask for the same thing again.
 - **Browser on another device:** the browser goes to a `http://localhost:<port>/?...` page that will not load there. Copy that full address from the address bar and paste it into the conversation; the client passes it to the `completeAuthorization` tool and makes the call again.

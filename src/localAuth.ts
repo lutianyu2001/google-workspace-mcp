@@ -17,14 +17,18 @@
 // (GOOGLE_MCP_LOGIN_COMMAND) may be configured to run when an authorization
 // attempt starts, to bring the URL to the user some other way (a notification, a
 // browser opened on the desktop) or to authorize by its own means.
+//
+// The URL is long, so when an attempt starts it is also sent to the clipboard of
+// the terminal the host runs in (OSC 52, as the `auth` subcommand's c key does).
 
 import { spawn } from 'node:child_process';
+import { closeSync, openSync, writeSync } from 'node:fs';
 import { UserError } from 'fastmcp';
 import type { FastMCP } from 'fastmcp';
 import type { OAuth2Client } from 'google-auth-library';
 import { z } from 'zod';
 import { beginAuthorization, savedTokenModifiedAt, type PendingAuthorization } from './auth.js';
-import { parseCallbackInput } from './authPrompt.js';
+import { copyToClipboard, parseCallbackInput } from './authPrompt.js';
 import { logger } from './logger.js';
 
 /** How long a consent URL handed out in a tool result stays usable. */
@@ -91,8 +95,36 @@ interface LoginCommandResult {
 
 interface Attempt {
   pending: PendingAuthorization;
+  /** Whether the URL was sent to the terminal's clipboard. */
+  copied: boolean;
   /** Settles when the login command exits; absent when none is configured. */
   login?: Promise<LoginCommandResult>;
+}
+
+/**
+ * Sends text to the clipboard of the terminal the MCP host runs in. The server's
+ * own stdin and stdout carry the protocol, but it shares the host's controlling
+ * terminal, and the escape sequence draws nothing there. Returns false when the
+ * server has no terminal (a host without one, Windows); whether the terminal
+ * honours the sequence cannot be known from here.
+ */
+export function copyToTerminalClipboard(text: string, terminalPath = '/dev/tty'): boolean {
+  let fd: number;
+  try {
+    fd = openSync(terminalPath, 'w');
+  } catch {
+    return false;
+  }
+  try {
+    copyToClipboard(text, {
+      write: (chunk: string) => writeSync(fd, chunk) > 0,
+    } as unknown as NodeJS.WritableStream);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    closeSync(fd);
+  }
 }
 
 interface LocalAuthState {
@@ -100,9 +132,15 @@ interface LocalAuthState {
   /** Why the last attempt ended without an authorization, for the next message. */
   lastFailure: string | null;
   resetClient: () => void;
+  copy: (text: string) => boolean;
 }
 
-const state: LocalAuthState = { attempt: null, lastFailure: null, resetClient: () => {} };
+const state: LocalAuthState = {
+  attempt: null,
+  lastFailure: null,
+  resetClient: () => {},
+  copy: copyToTerminalClipboard,
+};
 
 function authorized(): void {
   required = null;
@@ -151,7 +189,7 @@ async function currentAttempt(reason: string): Promise<{ attempt: Attempt; start
   if (state.attempt) return { attempt: state.attempt, started: false };
 
   const pending = await beginAuthorization(ATTEMPT_LIFETIME_MS);
-  const attempt: Attempt = { pending };
+  const attempt: Attempt = { pending, copied: state.copy(pending.authorizeUrl) };
   state.attempt = attempt;
   pending.done.then(
     () => {
@@ -186,7 +224,8 @@ async function adoptSavedAuthorization(): Promise<boolean> {
   return true;
 }
 
-function describeAttempt(reason: string, pending: PendingAuthorization, notes: string[]): string {
+function describeAttempt(reason: string, attempt: Attempt, notes: string[]): string {
+  const { pending } = attempt;
   const minutes = Math.max(1, Math.round((pending.expiresAt - Date.now()) / 60_000));
   return [
     `Google authorization is required: ${reason}.`,
@@ -195,6 +234,14 @@ function describeAttempt(reason: string, pending: PendingAuthorization, notes: s
     '',
     pending.authorizeUrl,
     '',
+    ...(attempt.copied
+      ? [
+          'The URL was also sent to the clipboard of the terminal this conversation runs in: ' +
+            'tell the user that it can be pasted into the browser, and that it is above when ' +
+            'nothing arrived.',
+          '',
+        ]
+      : []),
     `After approval the browser goes to an address that starts with ${pending.redirectUri}/. ` +
       'When the browser runs on the machine this server runs on, that completes the ' +
       'authorization. On another device that page does not load: ask the user to copy the ' +
@@ -249,7 +296,7 @@ export async function requestAuthorization(): Promise<string | null> {
 
   // The attempt may have ended while the login command ran.
   if (state.attempt !== attempt) return requestAuthorization();
-  return describeAttempt(reason, attempt.pending, notes);
+  return describeAttempt(reason, attempt, notes);
 }
 
 // ---------------------------------------------------------------------------
@@ -348,8 +395,9 @@ export function wrapServerForLocalAuth(server: FastMCP, resetClient: () => void)
   } as AddToolArg);
 }
 
-/** Puts the module back into its initial state, for tests. */
-export function resetLocalAuthForTests(): void {
+/** Puts the module back into its initial state, for tests, which give their own clipboard. */
+export function resetLocalAuthForTests(copy: (text: string) => boolean = () => false): void {
+  state.copy = copy;
   state.attempt?.pending.cancel(new Error('reset'));
   state.attempt = null;
   state.lastFailure = null;

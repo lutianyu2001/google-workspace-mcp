@@ -34,6 +34,9 @@ async function startServer(env: Record<string, string> = {}) {
       ...env,
     },
     stdio: ['pipe', 'pipe', 'pipe'],
+    // A session of its own, so without a terminal: the server must not put the
+    // tests' URLs on the clipboard of whoever runs them.
+    detached: true,
   });
   child = started;
 

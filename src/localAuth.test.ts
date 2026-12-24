@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, readFileSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { FastMCP } from 'fastmcp';
@@ -40,6 +40,7 @@ vi.mock('./auth.js', () => ({
 }));
 
 const {
+  copyToTerminalClipboard,
   isRejectedGrant,
   loginWaitMs,
   noteAuthorizationRequired,
@@ -75,6 +76,8 @@ function googleTool() {
 }
 
 beforeEach(() => {
+  // Never the real terminal: a test run must not put its URLs on the clipboard.
+  resetLocalAuthForTests();
   attempts.length = 0;
   tokenModifiedAt = () => null;
   delete process.env.GOOGLE_MCP_LOGIN_COMMAND;
@@ -163,6 +166,49 @@ describe('a tool call on a server that is not authorized', () => {
     tokenModifiedAt = () => Date.now() + 1000;
     await expect(call()).resolves.toBe('the document');
     expect(resetClient).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the clipboard', () => {
+  it('gets the URL once when an attempt starts, and the answer says so', async () => {
+    const copy = vi.fn(() => true);
+    resetLocalAuthForTests(copy);
+    const { call } = serverWithTool(googleTool());
+    noteAuthorizationRequired('expired');
+
+    const first = await call().catch((e) => e);
+    await call().catch(() => {});
+    expect(copy).toHaveBeenCalledTimes(1);
+    expect(copy).toHaveBeenCalledWith(attempts[0].authorizeUrl);
+    expect(first.message).toContain('also sent to the clipboard');
+  });
+
+  it('is not mentioned when the server has no terminal', async () => {
+    const { call } = serverWithTool(googleTool());
+    noteAuthorizationRequired('expired');
+
+    const error = await call().catch((e) => e);
+    expect(error.message).not.toContain('clipboard');
+  });
+
+  it('is reached with an OSC 52 sequence written to the terminal', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'gws-mcp-tty-'));
+    const terminal = path.join(dir, 'tty');
+    const tmux = process.env.TMUX;
+    delete process.env.TMUX;
+    try {
+      expect(copyToTerminalClipboard('https://example.com/a?b=c', terminal)).toBe(true);
+    } finally {
+      if (tmux !== undefined) process.env.TMUX = tmux;
+    }
+    const written = readFileSync(terminal, 'utf8');
+    rmSync(dir, { recursive: true, force: true });
+    const encoded = Buffer.from('https://example.com/a?b=c').toString('base64');
+    expect(written).toBe(`\x1b]52;c;${encoded}\x07`);
+  });
+
+  it('reports a server without a terminal', () => {
+    expect(copyToTerminalClipboard('text', '/nonexistent-directory/tty')).toBe(false);
   });
 });
 
