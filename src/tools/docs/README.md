@@ -29,6 +29,9 @@ A table ID from `listDocumentTables` is good only together with the `tabId` it w
 | -------------- | --------------------------------------------------------- |
 | `readDocument` | Reads document content as plain text, markdown, or JSON   |
 | `listTabs`     | Lists all tabs in a document with their IDs and hierarchy |
+| `addTab`       | Adds a tab, at the top level or nested in another         |
+| `renameTab`    | Renames a tab                                             |
+| `deleteTab`    | Deletes a tab with its content and the tabs nested in it  |
 | `appendText`   | Appends plain text to the end of a document               |
 | `insertText`   | Inserts text at a specific character index                |
 | `deleteRange`  | Deletes content within a character range                  |

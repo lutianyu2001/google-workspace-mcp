@@ -104,6 +104,7 @@ Tools across Google Docs, Sheets, and Drive. The changes they make can go throug
 | `listTabs`                    | List all tabs in a multi-tab document                              |
 | `addTab`                      | Add a new tab to a document                                        |
 | `renameTab`                   | Rename a document tab                                              |
+| `deleteTab`                   | Delete a tab and the tabs nested in it                             |
 | `replaceDocumentWithMarkdown` | Replace entire document content from markdown                      |
 | `replaceRangeWithMarkdown`    | Replace a specific range with markdown content                     |
 | `appendMarkdown`              | Append markdown-formatted content                                  |

@@ -5,6 +5,7 @@ import { register as readGoogleDoc } from './readGoogleDoc.js';
 import { register as listDocumentTabs } from './listDocumentTabs.js';
 import { register as renameTab } from './renameTab.js';
 import { register as addTab } from './addTab.js';
+import { register as deleteTab } from './deleteTab.js';
 import { register as appendToGoogleDoc } from './appendToGoogleDoc.js';
 import { register as insertText } from './insertText.js';
 import { register as deleteRange } from './deleteRange.js';
@@ -43,6 +44,7 @@ export function registerDocsTools(server: FastMCP) {
   listDocumentTabs(server);
   renameTab(server);
   addTab(server);
+  deleteTab(server);
   appendToGoogleDoc(server);
   insertText(server);
   deleteRange(server);

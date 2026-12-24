@@ -12,6 +12,7 @@ vi.mock('../../clients.js', () => ({
 const { register: readDocument } = await import('./readGoogleDoc.js');
 
 const { register: listTabs } = await import('./listDocumentTabs.js');
+const { register: deleteTab } = await import('./deleteTab.js');
 const { register: findElement } = await import('./findElement.js');
 const { register: findAndReplace } = await import('./findAndReplace.js');
 const { register: applyTextStyle } = await import('./formatting/applyTextStyle.js');
@@ -226,5 +227,37 @@ describe('listTabs with includeContent', () => {
     expect(JSON.parse(answer).tabs.map((t: any) => t.characterCount)).toEqual([6, 1]);
     // One for the top level and one for each of the three levels nested in it.
     expect(get.mock.calls[0][0].fields.split('documentTab(')).toHaveLength(5);
+  });
+});
+
+describe('deleteTab', () => {
+  const titled = (tabId: string, title: string, childTabs: unknown[] = []) => ({
+    tabProperties: { tabId, title },
+    childTabs,
+  });
+
+  beforeEach(() => {
+    get.mockResolvedValue({
+      data: { tabs: [titled('t.0', 'One'), titled('t.1', 'Two', [titled('t.2', 'Three')])] },
+    });
+  });
+
+  it('deletes the tab and names what went with it', async () => {
+    expect(await run(deleteTab, { tabId: 't.1' })).toEqual([
+      'Successfully deleted tab "Two" (t.1) and the tabs nested in it: "Three" (t.2).',
+    ]);
+    expect(batchUpdate.mock.calls[0][0].requestBody.requests).toEqual([
+      { deleteTab: { tabId: 't.1' } },
+    ]);
+    expect(await run(deleteTab, { tabId: 't.0' })).toEqual([
+      'Successfully deleted tab "One" (t.0).',
+    ]);
+  });
+
+  it('changes nothing for a tab that is not there', async () => {
+    await expect(run(deleteTab, { tabId: 'nope' })).rejects.toThrow(
+      'Tab with ID "nope" not found in document.'
+    );
+    expect(batchUpdate).not.toHaveBeenCalled();
   });
 });
