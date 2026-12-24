@@ -117,7 +117,7 @@ export function register(server: FastMCP) {
     description:
       'Combines text replacement/insertion and formatting in one atomic operation. ' +
       'Can insert text at a position, replace a range or found text, apply formatting, ' +
-      "or any combination. Use readGoogleDoc with format='json' to determine indices.",
+      "or any combination. Use readDocument with format='json' to determine indices.",
     parameters: ModifyTextParameters,
     execute: async (args, { log }) => {
       const docs = await getDocsClient();

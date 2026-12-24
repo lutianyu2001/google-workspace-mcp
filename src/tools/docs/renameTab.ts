@@ -8,12 +8,9 @@ import * as GDocsHelpers from '../../googleDocsApiHelpers.js';
 export function register(server: FastMCP) {
   server.addTool({
     name: 'renameTab',
-    description:
-      'Renames a tab in a Google Docs document. Use listDocumentTabs to get tab IDs first.',
+    description: 'Renames a tab in a Google Docs document. Use listTabs to get tab IDs first.',
     parameters: DocumentIdParameter.extend({
-      tabId: z
-        .string()
-        .describe('The ID of the tab to rename. Use listDocumentTabs to get tab IDs.'),
+      tabId: z.string().describe('The ID of the tab to rename. Use listTabs to get tab IDs.'),
       newTitle: z.string().min(1).describe('The new title for the tab.'),
     }),
     execute: async (args, { log }) => {

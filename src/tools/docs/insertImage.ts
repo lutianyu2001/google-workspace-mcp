@@ -36,7 +36,7 @@ export function register(server: FastMCP) {
         .string()
         .optional()
         .describe(
-          'The ID of the specific tab to insert into. Use listDocumentTabs to get tab IDs. If not specified, inserts into the first tab.'
+          'The ID of the specific tab to insert into. Use listTabs to get tab IDs. If not specified, inserts into the first tab.'
         ),
     })
       .refine((data) => data.imageUrl || data.localImagePath, {

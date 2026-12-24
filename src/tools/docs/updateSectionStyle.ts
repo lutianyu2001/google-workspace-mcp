@@ -142,7 +142,7 @@ export function register(server: FastMCP) {
         .string()
         .optional()
         .describe(
-          'The ID of the specific tab to update. Use listDocumentTabs to get tab IDs. If not specified, targets the first tab.'
+          'The ID of the specific tab to update. Use listTabs to get tab IDs. If not specified, targets the first tab.'
         ),
     }).refine((data) => data.endIndex > data.startIndex, {
       message: 'endIndex must be greater than startIndex',

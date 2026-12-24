@@ -1171,7 +1171,7 @@ export async function getTableCellRange(
   const tableElement = bodyContent.find((el) => el.table && el.startIndex === tableStartIndex);
   if (!tableElement || !tableElement.table) {
     throw new UserError(
-      `No table found at startIndex ${tableStartIndex}. Use readGoogleDoc with format='json' to find the correct table startIndex.`
+      `No table found at startIndex ${tableStartIndex}. Use readDocument with format='json' to find the correct table startIndex.`
     );
   }
 

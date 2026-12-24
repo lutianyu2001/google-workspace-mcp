@@ -173,7 +173,7 @@ export const ApplyTextStyleToolParameters = DocumentIdParameter.extend({
     .string()
     .optional()
     .describe(
-      'The ID of the specific tab to apply formatting in. Use listDocumentTabs to get tab IDs. If not specified, operates on the first tab.'
+      'The ID of the specific tab to apply formatting in. Use listTabs to get tab IDs. If not specified, operates on the first tab.'
     ),
   suggestMode: z
     .boolean()
@@ -247,7 +247,7 @@ export const ApplyParagraphStyleToolParameters = DocumentIdParameter.extend({
     .string()
     .optional()
     .describe(
-      'The ID of the specific tab to apply formatting in. Use listDocumentTabs to get tab IDs. If not specified, operates on the first tab.'
+      'The ID of the specific tab to apply formatting in. Use listTabs to get tab IDs. If not specified, operates on the first tab.'
     ),
   suggestMode: z
     .boolean()

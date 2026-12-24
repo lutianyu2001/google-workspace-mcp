@@ -21,7 +21,7 @@ export function register(server: FastMCP) {
         .string()
         .optional()
         .describe(
-          'The ID of an existing tab to nest this new tab under as a child. Use listDocumentTabs to get tab IDs. If not specified, the tab is created at the root level.'
+          'The ID of an existing tab to nest this new tab under as a child. Use listTabs to get tab IDs. If not specified, the tab is created at the root level.'
         ),
       index: z
         .number()
