@@ -4,7 +4,7 @@ import { OAuth2Client } from 'google-auth-library';
 import { UserError } from 'fastmcp';
 import { TextStyleArgs, ParagraphStyleArgs, hexToRgbColor, NotImplementedError } from './types.js';
 import { logger } from './logger.js';
-import { buildTabsFieldMask } from './tools/docs/tabFieldMasks.js';
+import { buildDocumentGetFields, buildTabsFieldMask } from './tools/docs/tabFieldMasks.js';
 
 type Docs = docs_v1.Docs; // Alias for convenience
 
@@ -429,11 +429,12 @@ export async function findTextRange(
 // Locates elements in a document. Supports two modes (combinable):
 //  - textQuery: returns the document index range of every non-overlapping
 //    occurrence of the text — usable as a deleteRange / buildUpdateTextStyleRequest
-//    range, or its startIndex as an insertText location. Searches the
-//    first tab only; text inside table cells IS searched.
+//    range, or its startIndex as an insertText location. Text inside table
+//    cells IS searched.
 //  - elementType ('paragraph' | 'table'): lists those top-level structural
 //    elements with their ranges and a short text preview. Paragraph listing is
 //    top-level body only — it does NOT descend into table cells.
+// Both look in the tab tabId names, or in the first one.
 export interface FoundElement {
   type: 'text' | 'paragraph' | 'table';
   startIndex: number;
@@ -445,9 +446,13 @@ export interface FoundElement {
 export async function findElements(
   docs: Docs,
   documentId: string,
-  options: { textQuery?: string; elementType?: 'paragraph' | 'table' | 'list' | 'image' }
+  options: {
+    textQuery?: string;
+    elementType?: 'paragraph' | 'table' | 'list' | 'image';
+    tabId?: string;
+  }
 ): Promise<FoundElement[]> {
-  const { textQuery, elementType } = options;
+  const { textQuery, elementType, tabId } = options;
   if (!textQuery && !elementType) {
     throw new UserError('findElement requires at least one of "textQuery" or "elementType".');
   }
@@ -456,8 +461,11 @@ export async function findElements(
   try {
     res = await docs.documents.get({
       documentId,
-      fields:
+      ...(tabId && { includeTabsContent: true }),
+      fields: buildDocumentGetFields(
         'body(content(startIndex,endIndex,table(rows,columns,tableRows(tableCells(content(paragraph(elements(startIndex,endIndex,textRun(content))))))),paragraph(elements(startIndex,endIndex,textRun(content)))))',
+        tabId
+      ),
     });
   } catch (error: any) {
     if (error.code === 404) throw new UserError(`Document not found (ID: ${documentId}).`);
@@ -467,8 +475,7 @@ export async function findElements(
     );
   }
 
-  const content = res.data.body?.content;
-  if (!content) return [];
+  const content = getBodyContent(res.data, tabId);
 
   const results: FoundElement[] = [];
 

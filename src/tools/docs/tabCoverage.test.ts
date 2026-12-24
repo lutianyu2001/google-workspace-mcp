@@ -11,12 +11,32 @@ vi.mock('../../clients.js', () => ({
 
 const { register: readDocument } = await import('./readGoogleDoc.js');
 
+const { register: findElement } = await import('./findElement.js');
 const { register: findAndReplace } = await import('./findAndReplace.js');
 const { register: applyTextStyle } = await import('./formatting/applyTextStyle.js');
 const { register: applyParagraphStyle } = await import('./formatting/applyParagraphStyle.js');
 const { register: listSmartChips } = await import('./listSmartChips.js');
 
 const log = { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() };
+
+/** A tab whose body is the one paragraph `text`, starting at index 1. */
+const tab = (tabId: string, text: string, childTabs?: unknown[]) => ({
+  tabProperties: { tabId },
+  documentTab: {
+    body: {
+      content: [
+        {
+          startIndex: 1,
+          endIndex: 1 + text.length,
+          paragraph: {
+            elements: [{ startIndex: 1, endIndex: 1 + text.length, textRun: { content: text } }],
+          },
+        },
+      ],
+    },
+  },
+  ...(childTabs && { childTabs }),
+});
 
 /** Runs a tool and returns the texts it answers with, one per content block. */
 async function run(register: (server: any) => void, args: Record<string, unknown>) {
@@ -96,5 +116,20 @@ describe('readDocument when the Docs API is refused', () => {
     exportFile.mockResolvedValue({ data: 'every tab' });
     expect(await run(readDocument, {})).toEqual(['Content (9 characters):\n---\nevery tab']);
     await expect(run(readDocument, { tabId: 't.1' })).rejects.toThrow('Permission denied');
+  });
+});
+
+describe('findElement', () => {
+  it('searches the tab it is given, nested ones too', async () => {
+    get.mockResolvedValue({
+      data: { tabs: [tab('t.0', 'alpha\n'), tab('t.1', 'beta\n', [tab('t.2', 'a gamma\n')])] },
+    });
+    const [answer] = await run(findElement, { textQuery: 'gamma', tabId: 't.2' });
+    expect(JSON.parse(answer).elements).toEqual([
+      { type: 'text', instance: 1, startIndex: 3, endIndex: 8, text: 'gamma' },
+    ]);
+    await expect(run(findElement, { textQuery: 'gamma', tabId: 'nope' })).rejects.toThrow(
+      'Tab with ID "nope" not found in document.'
+    );
   });
 });
