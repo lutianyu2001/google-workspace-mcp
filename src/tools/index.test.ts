@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { FastMCP } from 'fastmcp';
 import { describe, expect, it } from 'vitest';
 import { parseEnabledToolGroups, registerAllTools, TOOL_GROUPS } from './index.js';
@@ -36,6 +37,12 @@ describe('parseEnabledToolGroups', () => {
 });
 
 describe('registerAllTools', () => {
+  it('registers no tool the README leaves out', () => {
+    const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
+    const missing = captureTools(undefined).filter((name) => !readme.includes(`\n| \`${name}\``));
+    expect(missing).toEqual([]);
+  });
+
   it('registers only the selected groups', () => {
     const toolNames = captureTools(['docs']);
 

@@ -13,6 +13,7 @@ tools/
 ├── slides/        # Google Slides operations
 ├── gmail/         # Gmail message and label operations
 ├── calendar/      # Google Calendar event operations
+├── script/        # Google Apps Script projects
 └── utils/         # Cross-cutting workflow utilities
 ```
 
@@ -24,15 +25,16 @@ Each domain folder contains:
 
 ## Domains
 
-| Domain                  | Tools | Description                                                      |
-| ----------------------- | ----: | ---------------------------------------------------------------- |
-| [docs](./docs/)         |    14 | Read, write, format, and comment on Google Documents             |
-| [drive](./drive/)       |    12 | Search, create, move, copy, rename, and delete files and folders |
-| [sheets](./sheets/)     |    11 | Read, write, append, format, validate, and manage spreadsheets   |
-| [slides](./slides/)     |    11 | Create, read, fill, style, and arrange presentations             |
-| [gmail](./gmail/)       |    13 | Read, send, draft, label, trash, and triage Gmail messages       |
-| [calendar](./calendar/) |     5 | List, create, update, delete, and quick-add Calendar events      |
-| [utils](./utils/)       |     2 | Markdown conversion and other cross-cutting workflows            |
+| Domain                  | Description                                                      |
+| ----------------------- | ---------------------------------------------------------------- |
+| [docs](./docs/)         | Read, write, format, and comment on Google Documents             |
+| [drive](./drive/)       | Search, create, move, copy, rename, and delete files and folders |
+| [sheets](./sheets/)     | Read, write, append, format, validate, and manage spreadsheets   |
+| [slides](./slides/)     | Create, read, fill, style, and arrange presentations             |
+| [gmail](./gmail/)       | Read, send, draft, label, trash, and triage Gmail messages       |
+| [calendar](./calendar/) | List, create, update, delete, and quick-add Calendar events      |
+| [script](./script/)     | Create, read and update Apps Script projects                     |
+| [utils](./utils/)       | Markdown conversion and other cross-cutting workflows            |
 
 ## Adding a New Tool
 

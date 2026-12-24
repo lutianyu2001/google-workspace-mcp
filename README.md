@@ -101,6 +101,7 @@ Tools across Google Docs, Sheets, Slides, and Drive. The changes they make can g
 | `modifyText`                  | Replace, prepend, or transform text in a document                  |
 | `findAndReplace`              | Find and replace text across a document                            |
 | `findElement`                 | Locate text (with index ranges) or list paragraphs/tables in a tab |
+| `findSectionsByHeading`       | Find sections by their heading, with their ranges                  |
 | `listTabs`                    | List all tabs in a multi-tab document                              |
 | `addTab`                      | Add a new tab to a document                                        |
 | `renameTab`                   | Rename a document tab                                              |
@@ -109,14 +110,28 @@ Tools across Google Docs, Sheets, Slides, and Drive. The changes they make can g
 | `replaceRangeWithMarkdown`    | Replace a specific range with markdown content                     |
 | `appendMarkdown`              | Append markdown-formatted content                                  |
 | `applyTextStyle`              | Bold, italic, colors, font size, links                             |
+| `batchApplyTextStyle`         | Apply text styles to many ranges in one call                       |
 | `applyParagraphStyle`         | Alignment, spacing, indentation                                    |
 | `insertTable`                 | Create an empty table                                              |
 | `insertTableWithData`         | Create a table pre-filled with data                                |
 | `appendDocumentTableRows`     | Append rows to an existing table                                   |
+| `listDocumentTables`          | List tables with the IDs the other table tools take                |
+| `getTableStructure`           | Read the rows, columns and cell text of a table                    |
+| `replaceTableRowData`         | Replace the text of a table row, keeping its formatting            |
+| `deleteTableRows`             | Delete table rows                                                  |
+| `cloneTable`                  | Copy a table with its formatting to another place                  |
+| `updateTableCellStyle`        | Cell background, alignment, padding, borders                       |
+| `updateTableBorders`          | Borders around a range of cells                                    |
+| `updateTableColumnWidth`      | Set column widths                                                  |
+| `updateTableRowStyle`         | Minimum row height, pinned header rows                             |
 | `insertPageBreak`             | Insert page breaks                                                 |
 | `insertSectionBreak`          | Insert section break (NEXT_PAGE or CONTINUOUS)                     |
 | `updateSectionStyle`          | Update section style: flip orientation, margins                    |
 | `insertImage`                 | Insert images from URLs or local files                             |
+| `insertDateChip`              | Insert a date chip                                                 |
+| `insertPerson`                | Insert a person chip by email address                              |
+| `insertRichLink`              | Insert a chip linking to a Google file or event                    |
+| `listSmartChips`              | List date, person and link chips                                   |
 
 A local image goes into the Drive folder `MCP temporary images`, open to anyone with its link, while Google copies it into the file, and is then deleted. If it cannot be deleted, the link is closed and the answer says so.
 
@@ -177,6 +192,11 @@ for review instead of direct edits (requires Node 22+; `googleapis@184`).
 | `groupRows`                   | Group rows for collapsible sections                                   |
 | `ungroupAllRows`              | Remove all row groupings                                              |
 | `createSheetsComment`         | Create a spreadsheet comment, optionally with a direct cell link      |
+| `listSheetsComments`          | List comments, optionally of a sheet, rows, a cell or a range         |
+| `getSheetsComment`            | Get a comment with its replies                                        |
+| `replyToSheetsComment`        | Reply to a comment                                                    |
+| `resolveSheetsComment`        | Mark a comment as resolved                                            |
+| `deleteSheetsComment`         | Delete a comment and its replies                                      |
 | `createSheetsCellNote`        | Create a native cell note attached to a cell or range                 |
 | `insertChart`                 | Create a chart from data                                              |
 | `deleteChart`                 | Remove a chart                                                        |
@@ -212,26 +232,27 @@ To copy, move, rename, share, export or delete a presentation, use the Google Dr
 
 ### Google Drive
 
-| Tool                         | Description                                 |
-| ---------------------------- | ------------------------------------------- |
-| `listDocuments`              | List documents, optionally filtered by date |
-| `searchDocuments`            | Search by name or content                   |
-| `getDocumentInfo`            | Get document metadata                       |
-| `createDocument`             | Create a new document                       |
-| `createDocumentFromTemplate` | Create from an existing template            |
-| `createFolder`               | Create a folder                             |
-| `listFolderContents`         | List folder contents                        |
-| `getFolderInfo`              | Get folder metadata                         |
-| `moveFile`                   | Move a file to another folder               |
-| `copyFile`                   | Duplicate a file                            |
-| `renameFile`                 | Rename a file                               |
-| `deleteFile`                 | Move to trash or permanently delete         |
-| `listDriveFiles`             | List any file type in Drive with filters    |
-| `searchDriveFiles`           | Search all Drive files by name or content   |
-| `downloadFile`               | Download a file's content                   |
-| `createMarkdownFile`         | Create a native Markdown (.md) file         |
-| `readMarkdownFile`           | Read a native .md file's raw source         |
-| `updateMarkdownFile`         | Replace or append a .md file's raw source   |
+| Tool                         | Description                                     |
+| ---------------------------- | ----------------------------------------------- |
+| `listDocuments`              | List documents, optionally filtered by date     |
+| `searchDocuments`            | Search by name or content                       |
+| `getDocumentInfo`            | Get document metadata                           |
+| `createDocument`             | Create a new document                           |
+| `createDocumentFromTemplate` | Create from an existing template                |
+| `createFolder`               | Create a folder                                 |
+| `listFolderContents`         | List folder contents                            |
+| `getFolderInfo`              | Get folder metadata                             |
+| `moveFile`                   | Move a file to another folder                   |
+| `copyFile`                   | Duplicate a file                                |
+| `renameFile`                 | Rename a file                                   |
+| `deleteFile`                 | Move to trash or permanently delete             |
+| `listDriveFiles`             | List any file type in Drive with filters        |
+| `searchDriveFiles`           | Search all Drive files by name or content       |
+| `downloadFile`               | Download a file's content                       |
+| `createMarkdownFile`         | Create a native Markdown (.md) file             |
+| `readMarkdownFile`           | Read a native .md file's raw source             |
+| `updateMarkdownFile`         | Replace or append a .md file's raw source       |
+| `setFilePermission`          | Share a file or folder with someone, or by link |
 
 ### Gmail
 

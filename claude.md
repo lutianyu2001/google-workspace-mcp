@@ -1,12 +1,12 @@
 # Google Docs MCP Server
 
-FastMCP server with 142 tools for Google Docs, Sheets, Slides, Drive, Gmail, Calendar, and Apps Script.
+FastMCP server with 146 tools for Google Docs, Sheets, Slides, Drive, Gmail, Calendar, and Apps Script.
 
 ## Tool Categories
 
 | Category    | Count | Examples                                                                                                                                   |
 | ----------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Docs        | 42    | `readDocument`, `insertText`, `modifyText`, `applyTextStyle`, `insertTable`, `listComments`, `listSuggestions`, `manageSuggestions`, ...   |
+| Docs        | 43    | `readDocument`, `insertText`, `modifyText`, `applyTextStyle`, `insertTable`, `listComments`, `listSuggestions`, `manageSuggestions`, ...   |
 | Drive       | 19    | `createDocument`, `searchDriveFiles`, `moveFile`, `createMarkdownFile`, `readMarkdownFile`, `updateMarkdownFile`, ...                      |
 | Sheets      | 46    | `readSpreadsheet`, `writeSpreadsheet`, `createTable`, `protectRange`, `addConditionalFormatting`, `insertChart`, ...                       |
 | Slides      | 11    | `createPresentation`, `readPresentation`, `getSlideThumbnail`, `addSlides`, `editSlideText`, `batchUpdatePresentation`, ...                |
@@ -14,6 +14,7 @@ FastMCP server with 142 tools for Google Docs, Sheets, Slides, Drive, Gmail, Cal
 | Calendar    | 5     | `listEvents`, `createEvent`, `updateEvent`, `deleteEvent`, `quickAddEvent`                                                                 |
 | Apps Script | 3     | `createAppsScriptProject`, `getAppsScriptContent`, `updateAppsScriptContent`                                                               |
 | Utils       | 3     | `appendMarkdown`, `replaceDocumentWithMarkdown`, `replaceRangeWithMarkdown`                                                                |
+| Accounts    | 2     | `completeAuthorization`, `manageEditorAccount` (stdio mode only)                                                                           |
 
 `appendTableRows` is the Sheets tool; the Docs one is `appendDocumentTableRows`.
 
