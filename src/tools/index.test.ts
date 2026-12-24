@@ -42,7 +42,9 @@ describe('registerAllTools', () => {
     expect(toolNames).toContain('readDocument');
     expect(toolNames).toContain('appendText');
     expect(toolNames).not.toContain('listSpreadsheets');
+    expect(toolNames).not.toContain('readPresentation');
     expect(toolNames).not.toContain('sendEmail');
+    expect(captureTools(['slides'])).toContain('readPresentation');
   });
 
   it('can combine multiple selected groups', () => {

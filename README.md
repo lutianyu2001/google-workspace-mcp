@@ -1,10 +1,10 @@
-# Google Docs, Sheets, Drive, Gmail & Calendar MCP Server
+# Google Docs, Sheets, Slides, Drive, Gmail & Calendar MCP Server
 
 [![MCP Toplist](https://mcptoplist.com/badge/glama%2Fa-bonus%2Fgoogle-docs-mcp.svg)](https://mcptoplist.com/server/glama%2Fa-bonus%2Fgoogle-docs-mcp)
 
 ![Demo Animation](assets/google.docs.mcp.1.gif)
 
-Connect Claude Desktop, Cursor, or any MCP client to your Google Docs, Google Sheets, Google Drive, Gmail, and Google Calendar.
+Connect Claude Desktop, Cursor, or any MCP client to your Google Docs, Google Sheets, Google Slides, Google Drive, Gmail, and Google Calendar.
 
 ---
 
@@ -14,8 +14,8 @@ Connect Claude Desktop, Cursor, or any MCP client to your Google Docs, Google Sh
 
 1. Go to the [Google Cloud Console](https://console.cloud.google.com/)
 2. Create or select a project
-3. Enable the **Google Docs API**, **Google Sheets API**, **Google Drive API**, **Gmail API**, and **Google Calendar API**
-4. Configure the consent screen in the **Google Auth platform** (audience External, your email as a test user, and the scopes for Docs, Sheets, Drive, `gmail.modify` and `calendar.events`)
+3. Enable the **Google Docs API**, **Google Sheets API**, **Google Slides API**, **Google Drive API**, **Gmail API**, and **Google Calendar API**
+4. Configure the consent screen in the **Google Auth platform** (audience External, your email as a test user, and the scopes for Docs, Sheets, Drive, `gmail.modify` and `calendar.events`; Slides uses the Drive scope)
 5. Create an **OAuth client ID** (Desktop app type)
 6. Copy the **Client ID** and **Client Secret** from the confirmation screen
 
@@ -88,7 +88,7 @@ Your MCP client will prompt for Google sign-in on first connection. See [Remote 
 
 ## What Can It Do?
 
-Tools across Google Docs, Sheets, and Drive. The changes they make can go through [a separate account](#a-separate-account-for-changes), so that version history tells them from your own.
+Tools across Google Docs, Sheets, Slides, and Drive. The changes they make can go through [a separate account](#a-separate-account-for-changes), so that version history tells them from your own.
 
 ### Google Docs
 
@@ -192,6 +192,24 @@ for review instead of direct edits (requires Node 22+; `googleapis@184`).
 | `updateTableRange` | Modify table dimensions (add/remove rows/cols) |
 | `appendTableRows`  | Append rows to a table (table-aware insertion) |
 
+### Google Slides
+
+| Tool                      | Description                                                                                       |
+| ------------------------- | ------------------------------------------------------------------------------------------------- |
+| `createPresentation`      | Create a presentation, optionally in a folder                                                     |
+| `readPresentation`        | Read slides as short text: elements with their IDs and positions, tables, speaker notes           |
+| `getSlideThumbnail`       | See a slide as an image                                                                           |
+| `addSlides`               | Add slides and fill their layout's title, subtitle and body, with speaker notes                   |
+| `arrangeSlides`           | Move or duplicate slides                                                                          |
+| `editSlideText`           | Replace the text of a shape, a table cell or speaker notes, or a text wherever it occurs          |
+| `styleSlideText`          | Font, color, links, alignment, spacing, bullets                                                   |
+| `addSlideElement`         | Add a text box or another shape, an image (PNG, JPEG, GIF; from a URL or a local file) or a table |
+| `placeSlideElement`       | Move or resize an element                                                                         |
+| `deleteSlideObjects`      | Delete slides or elements                                                                         |
+| `batchUpdatePresentation` | Send any other request of the Slides API as it is                                                 |
+
+To copy, move, rename, share, export or delete a presentation, use the Google Drive tools. `listComments` does not read the comments of a presentation.
+
 ### Google Drive
 
 | Tool                         | Description                                 |
@@ -288,6 +306,15 @@ Automate the automation: create and edit the Apps Script behind a Doc or Sheet �
 "Auto-fit row heights for rows 2–50 after wrapping text"
 ```
 
+### Google Slides
+
+```
+"Make a presentation 'Q1 Review' with a title slide and three slides from document ABC123, with speaker notes"
+"Show me slide 4 of presentation PQR456 and fix whatever overlaps"
+"Copy presentation PQR456 and replace {{client}} with 'Acme' everywhere"
+"Move slide 7 to the front and delete slide 3"
+```
+
 ### Google Drive
 
 ```
@@ -369,7 +396,7 @@ Visit the server root URL (`/`) for setup instructions and a ready-to-copy clien
 | `BASE_URL`                       | Public URL of the deployed server (required for OAuth redirects)                                                                                                                            |
 | `GOOGLE_CLIENT_ID`               | OAuth client ID (Web application type)                                                                                                                                                      |
 | `GOOGLE_CLIENT_SECRET`           | OAuth client secret                                                                                                                                                                         |
-| `MCP_TOOL_GROUPS`                | Optional comma-separated tool groups to register: `docs`, `drive`, `sheets`, `utils`, `gmail`, `calendar`, `script`, or `all`                                                               |
+| `MCP_TOOL_GROUPS`                | Optional comma-separated tool groups to register: `docs`, `drive`, `sheets`, `slides`, `utils`, `gmail`, `calendar`, `script`, or `all`                                                     |
 | `ALLOWED_DOMAINS`                | Comma-separated list of allowed Google Workspace domains (optional)                                                                                                                         |
 | `PORT`                           | HTTP port (default: `8080`)                                                                                                                                                                 |
 | `TOKEN_STORE`                    | Set to `firestore` for persistent token storage (default: in-memory)                                                                                                                        |
@@ -382,7 +409,7 @@ Visit the server root URL (`/`) for setup instructions and a ready-to-copy clien
 
 ### Setup
 
-1. Create a GCP project and enable Docs, Sheets, and Drive APIs
+1. Create a GCP project and enable the Docs, Sheets, Slides, and Drive APIs
 2. Create an OAuth client (**Web application** type, not Desktop)
 3. Set the authorized redirect URI to `{BASE_URL}/oauth/callback`
 4. Deploy to Cloud Run:
@@ -589,13 +616,15 @@ Without `GOOGLE_MCP_PROFILE`, behavior is unchanged.
     values `your-client-id` / `your-client-secret`. Replace them with your own OAuth client's ID and secret.
   - Try running manually: `npx @tianyulu/google-workspace-mcp` and check stderr for errors.
 - **Authorization errors:**
-  - Ensure Docs, Sheets, Drive, Gmail, and Calendar APIs are enabled in Google Cloud Console.
+  - Ensure Docs, Sheets, Slides, Drive, Gmail, and Calendar APIs are enabled in Google Cloud Console.
   - `Error 403: access_denied`, or "has not completed the Google verification process": the account logging in is not a test user of your app. Add it under [Audience](https://console.cloud.google.com/auth/audience) > "Test users".
   - `invalid_grant`: the login has ended. It does so after 7 days while the app is in testing, when the account's password changes, and after six months without use. Authorize again.
   - Confirm that all required scopes (Docs, Sheets, Drive, `gmail.modify`, `calendar.events`) are listed under [Data Access](https://console.cloud.google.com/auth/scopes).
   - Re-authorize: `npx @tianyulu/google-workspace-mcp auth`, or open the URL a tool call answers with (see [Authorizing From a Conversation](#authorizing-from-a-conversation)).
   - Delete `~/.config/google-docs-mcp/token.json` and re-authorize if upgrading — Gmail and Calendar scopes were added in later versions, so existing tokens must be refreshed.
   - Remote (Cloud Run) users must sign out and sign back in from their MCP client so Google reissues consent with the new scope list.
+- **"The Google Slides API is not enabled":**
+  - Open the link in the message, enable the API in the Google Cloud project of your OAuth client, and wait a few minutes. You need not authorize again.
 - **Tab errors:**
   - Use `listTabs` to see available tab IDs.
   - Without a `tabId`, a tool uses the first tab only. When the document has other tabs, the answer of a tool that reads, searches, appends or replaces the content says so. `findAndReplace` covers every tab.
@@ -622,7 +651,7 @@ Without `GOOGLE_MCP_PROFILE`, behavior is unchanged.
 2. **Create or Select a Project:** Click the project dropdown > "NEW PROJECT". Name it (e.g., "MCP Docs Server") and click "CREATE".
 3. **Enable APIs:**
    - Navigate to "APIs & Services" > "Library"
-   - Search for and enable: **Google Docs API**, **Google Sheets API**, **Google Drive API**, **Gmail API**, **Google Calendar API**
+   - Search for and enable: **Google Docs API**, **Google Sheets API**, **Google Slides API**, **Google Drive API**, **Gmail API**, **Google Calendar API**
 4. **Configure the consent screen:**
    - Open [Google Auth platform > Branding](https://console.cloud.google.com/auth/branding) and click "Get Started"
    - Fill in the app name and support email, choose "External" as the audience, add a contact email, accept the policy and click "Create"

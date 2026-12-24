@@ -1,6 +1,6 @@
 # Google Docs MCP Server
 
-FastMCP server with 130 tools for Google Docs, Sheets, Drive, Gmail, Calendar, and Apps Script.
+FastMCP server with 142 tools for Google Docs, Sheets, Slides, Drive, Gmail, Calendar, and Apps Script.
 
 ## Tool Categories
 
@@ -8,7 +8,8 @@ FastMCP server with 130 tools for Google Docs, Sheets, Drive, Gmail, Calendar, a
 | ----------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | Docs        | 42    | `readDocument`, `insertText`, `modifyText`, `applyTextStyle`, `insertTable`, `listComments`, `listSuggestions`, `manageSuggestions`, ...   |
 | Drive       | 19    | `createDocument`, `searchDriveFiles`, `moveFile`, `createMarkdownFile`, `readMarkdownFile`, `updateMarkdownFile`, ...                      |
-| Sheets      | 44    | `readSpreadsheet`, `writeSpreadsheet`, `createTable`, `protectRange`, `addConditionalFormatting`, `insertChart`, ...                       |
+| Sheets      | 46    | `readSpreadsheet`, `writeSpreadsheet`, `createTable`, `protectRange`, `addConditionalFormatting`, `insertChart`, ...                       |
+| Slides      | 11    | `createPresentation`, `readPresentation`, `getSlideThumbnail`, `addSlides`, `editSlideText`, `batchUpdatePresentation`, ...                |
 | Gmail       | 14    | `listMessages`, `getMessage`, `sendEmail`, `trashMessage`, `modifyMessageLabels`, `listLabels`, `createDraft`, `listDrafts`, `triageInbox` |
 | Calendar    | 5     | `listEvents`, `createEvent`, `updateEvent`, `deleteEvent`, `quickAddEvent`                                                                 |
 | Apps Script | 3     | `createAppsScriptProject`, `getAppsScriptContent`, `updateAppsScriptContent`                                                               |
@@ -33,6 +34,8 @@ The server supports Google Shared Drives. All Drive file operations (`files.list
 
 ## Parameter Patterns
 
+- **Presentation ID:** Extract from URL: `docs.google.com/presentation/d/PRESENTATION_ID/edit`
+- **Slides:** Slides by ID or number (from 1), table rows and columns from 0, lengths in points
 - **Document ID:** Extract from URL: `docs.google.com/document/d/DOCUMENT_ID/edit`
 - **Text targeting:** Use `textToFind` + `matchInstance` OR `startIndex`/`endIndex`
 - **Colors:** Hex format `#RRGGBB` or `#RGB`
@@ -116,6 +119,7 @@ Appends markdown content to the end of a document with full formatting.
 | `src/types.ts`                               | Zod schemas, hex color validation, style parameter definitions                                   |
 | `src/googleDocsApiHelpers.ts`                | `findTextRange`, `executeBatchUpdate`, `executeBatchUpdateWithSplitting`, style request builders |
 | `src/googleSheetsApiHelpers.ts`              | A1 notation parsing, range/format operations, protected-range helpers, table helpers             |
+| `src/tools/slides/slidesHelpers.ts`          | Reading a presentation, finding slides and text in it, geometry, errors                          |
 | `src/markdown-transformer/markdownToDocs.ts` | Markdown-to-Google-Docs conversion logic                                                         |
 | `src/markdown-transformer/docsToMarkdown.ts` | Google-Docs-to-Markdown conversion logic                                                         |
 | `src/markdown-transformer/index.ts`          | Markdown-it configuration and public API                                                         |

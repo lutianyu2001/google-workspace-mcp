@@ -34,6 +34,7 @@ async function routeOf(call: (auth: OAuth2Client) => Promise<unknown>): Promise<
 const drive = (auth: OAuth2Client) => google.drive({ version: 'v3', auth });
 const docs = (auth: OAuth2Client) => google.docs({ version: 'v1', auth });
 const sheets = (auth: OAuth2Client) => google.sheets({ version: 'v4', auth });
+const slides = (auth: OAuth2Client) => google.slides({ version: 'v1', auth });
 const calendar = (auth: OAuth2Client) => google.calendar({ version: 'v3', auth });
 const script = (auth: OAuth2Client) => google.script({ version: 'v1', auth });
 const gmail = (auth: OAuth2Client) => google.gmail({ version: 'v1', auth });
@@ -64,6 +65,16 @@ describe('which account sends a request', () => {
       (a) => sheets(a).spreadsheets.getByDataFilter({ spreadsheetId: 'f', requestBody: {} }),
       { kind: 'main' },
     ],
+    [
+      'presentations.get',
+      (a) => slides(a).presentations.get({ presentationId: 'f' }),
+      { kind: 'main' },
+    ],
+    [
+      'pages.getThumbnail',
+      (a) => slides(a).presentations.pages.getThumbnail({ presentationId: 'f', pageObjectId: 'p' }),
+      { kind: 'main' },
+    ],
     ['events.list', (a) => calendar(a).events.list({ calendarId: 'primary' }), { kind: 'main' }],
     [
       'messages.send',
@@ -87,11 +98,21 @@ describe('which account sends a request', () => {
       (a) => drive(a).files.copy({ fileId: 'f', requestBody: {} }),
       { kind: 'create' },
     ],
+    [
+      'presentations.create',
+      (a) => slides(a).presentations.create({ requestBody: {} }),
+      { kind: 'create' },
+    ],
     ['projects.create', (a) => script(a).projects.create({ requestBody: {} }), { kind: 'create' }],
 
     [
       'documents.batchUpdate',
       (a) => docs(a).documents.batchUpdate({ documentId: 'f', requestBody: {} }),
+      edit('f'),
+    ],
+    [
+      'presentations.batchUpdate',
+      (a) => slides(a).presentations.batchUpdate({ presentationId: 'f', requestBody: {} }),
       edit('f'),
     ],
     [
@@ -187,6 +208,15 @@ describe('which account sends a request', () => {
           },
         }),
       edit('f'),
+    ],
+    [
+      'presentations.batchUpdate that only comments',
+      (a) =>
+        slides(a).presentations.batchUpdate({
+          presentationId: 'f',
+          requestBody: { requests: [{ insertComment: { content: 'c' } }] },
+        }),
+      comment,
     ],
     ['comments.delete', (a) => drive(a).comments.delete({ fileId: 'f', commentId: 'c' }), comment],
 

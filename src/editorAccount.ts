@@ -65,7 +65,7 @@ export type Route =
   /** A change this module does not know. */
   | { kind: 'unknown' };
 
-/** The requests of a Docs batchUpdate that whoever may comment on a document may make. */
+/** The requests of a Docs or Slides batchUpdate that whoever may comment on the file may make. */
 const COMMENT_REQUESTS = new Set([
   'insertComment',
   'addCommentReply',
@@ -89,9 +89,9 @@ export function routeRequest(method: string, url: string, body?: any): Route {
 
   if (service === 'gmail' || pathname.startsWith('/gmail/')) return { kind: 'main' };
 
-  if (service === 'docs') {
-    if (/^\/v1\/documents\/?$/.test(pathname)) return { kind: 'create' };
-    match = pathname.match(/^\/v1\/documents\/([^/:]+)/);
+  if (service === 'docs' || service === 'slides') {
+    if (/^\/v1\/(documents|presentations)\/?$/.test(pathname)) return { kind: 'create' };
+    match = pathname.match(/^\/v1\/(?:documents|presentations)\/([^/:]+)/);
     if (match) {
       const requests: object[] = body?.requests ?? [];
       const onlyComments =

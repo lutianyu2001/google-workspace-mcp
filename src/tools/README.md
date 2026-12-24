@@ -1,6 +1,6 @@
 # Tools
 
-This directory contains all MCP tool definitions for the Google Docs, Sheets, Drive, Gmail, and Calendar server. Tools are organized into domain-specific folders, each with its own router (`index.ts`) that registers its tools with the server.
+This directory contains all MCP tool definitions for the Google Docs, Sheets, Slides, Drive, Gmail, and Calendar server. Tools are organized into domain-specific folders, each with its own router (`index.ts`) that registers its tools with the server.
 
 ## Architecture
 
@@ -10,6 +10,7 @@ tools/
 ├── docs/          # Google Docs API operations
 ├── drive/         # Google Drive file and folder management
 ├── sheets/        # Google Sheets operations
+├── slides/        # Google Slides operations
 ├── gmail/         # Gmail message and label operations
 ├── calendar/      # Google Calendar event operations
 └── utils/         # Cross-cutting workflow utilities
@@ -28,6 +29,7 @@ Each domain folder contains:
 | [docs](./docs/)         |    14 | Read, write, format, and comment on Google Documents             |
 | [drive](./drive/)       |    12 | Search, create, move, copy, rename, and delete files and folders |
 | [sheets](./sheets/)     |    11 | Read, write, append, format, validate, and manage spreadsheets   |
+| [slides](./slides/)     |    11 | Create, read, fill, style, and arrange presentations             |
 | [gmail](./gmail/)       |    13 | Read, send, draft, label, trash, and triage Gmail messages       |
 | [calendar](./calendar/) |     5 | List, create, update, delete, and quick-add Calendar events      |
 | [utils](./utils/)       |     2 | Markdown conversion and other cross-cutting workflows            |

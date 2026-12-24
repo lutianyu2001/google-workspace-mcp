@@ -75,7 +75,7 @@ Point your MCP client at the local build for testing:
 src/index.ts        Entry point: CLI (auth subcommand) and MCP server startup
 src/auth.ts         OAuth / service account authentication
 src/authPrompt.ts   auth subcommand prompt: paste the callback address, copy the URL
-src/clients.ts      Google API client singletons (Docs, Drive, Sheets)
+src/clients.ts      Google API client singletons (Docs, Drive, Sheets, Slides, ...)
 ```
 
 ### Tools
@@ -90,6 +90,7 @@ src/tools/
 │   └── formatting/     Text and paragraph styling (2)
 ├── drive/              Google Drive tools (15)
 ├── sheets/             Google Sheets tools (37)
+├── slides/             Google Slides tools (11)
 ├── gmail/              Gmail tools (13)
 ├── calendar/           Google Calendar tools (5)
 └── utils/              Cross-cutting utilities (3)
