@@ -15,7 +15,7 @@ Connect Claude Desktop, Cursor, or any MCP client to your Google Docs, Google Sh
 1. Go to the [Google Cloud Console](https://console.cloud.google.com/)
 2. Create or select a project
 3. Enable the **Google Docs API**, **Google Sheets API**, **Google Drive API**, **Gmail API**, and **Google Calendar API**
-4. Configure the **OAuth consent screen** (External, add your email as a test user, and add the `gmail.modify` and `calendar.events` scopes alongside the Docs/Sheets/Drive scopes)
+4. Configure the consent screen in the **Google Auth platform** (audience External, your email as a test user, and the scopes for Docs, Sheets, Drive, `gmail.modify` and `calendar.events`)
 5. Create an **OAuth client ID** (Desktop app type)
 6. Copy the **Client ID** and **Client Secret** from the confirmation screen
 
@@ -477,7 +477,7 @@ Like your own account, it only has to log in:
 | Add, or switch to another | "Add an editor account"     | `npx @tianyulu/google-workspace-mcp auth editor`          |
 | Remove                    | "Remove the editor account" | `npx @tianyulu/google-workspace-mcp auth editor --remove` |
 
-Log in to your own account first. Give the second one a name you will recognize in version history. If your OAuth consent screen is in testing, add the second address as a test user. The login holds for this machine; on another one, log in there too.
+Log in to your own account first. Give the second one a name you will recognize in version history. If your app is in testing, add the second address as a test user. The login holds for this machine; on another one, log in there too.
 
 | Action                                                           | Account                                     |
 | ---------------------------------------------------------------- | ------------------------------------------- |
@@ -583,7 +583,9 @@ Without `GOOGLE_MCP_PROFILE`, behavior is unchanged.
   - Try running manually: `npx @tianyulu/google-workspace-mcp` and check stderr for errors.
 - **Authorization errors:**
   - Ensure Docs, Sheets, Drive, Gmail, and Calendar APIs are enabled in Google Cloud Console.
-  - Confirm your email is listed as a Test User on the OAuth consent screen and that all required scopes (Docs, Sheets, Drive, `gmail.modify`, `calendar.events`) are added to the consent screen.
+  - `Error 403: access_denied`, or "has not completed the Google verification process": the account logging in is not a test user of your app. Add it under [Audience](https://console.cloud.google.com/auth/audience) > "Test users".
+  - `invalid_grant`: the login has ended. It does so after 7 days while the app is in testing, when the account's password changes, and after six months without use. Authorize again.
+  - Confirm that all required scopes (Docs, Sheets, Drive, `gmail.modify`, `calendar.events`) are listed under [Data Access](https://console.cloud.google.com/auth/scopes).
   - Re-authorize: `npx @tianyulu/google-workspace-mcp auth`, or open the URL a tool call answers with (see [Authorizing From a Conversation](#authorizing-from-a-conversation)).
   - Delete `~/.config/google-docs-mcp/token.json` and re-authorize if upgrading — Gmail and Calendar scopes were added in later versions, so existing tokens must be refreshed.
   - Remote (Cloud Run) users must sign out and sign back in from their MCP client so Google reissues consent with the new scope list.
@@ -614,21 +616,17 @@ Without `GOOGLE_MCP_PROFILE`, behavior is unchanged.
 3. **Enable APIs:**
    - Navigate to "APIs & Services" > "Library"
    - Search for and enable: **Google Docs API**, **Google Sheets API**, **Google Drive API**, **Gmail API**, **Google Calendar API**
-4. **Configure OAuth Consent Screen:**
-   - Go to "APIs & Services" > "OAuth consent screen"
-   - Choose "External" and click "CREATE"
-   - Fill in: App name, User support email, Developer contact email
-   - Click "SAVE AND CONTINUE"
-   - Add scopes: `documents`, `spreadsheets`, `drive`, `gmail.modify`, `calendar.events`
-   - Click "SAVE AND CONTINUE"
-   - Add your Google email as a Test User
-   - Click "SAVE AND CONTINUE"
-5. **Create Credentials:**
-   - Go to "APIs & Services" > "Credentials"
-   - Click "+ CREATE CREDENTIALS" > "OAuth client ID"
-   - Application type: "Desktop app"
-   - Click "CREATE"
+4. **Configure the consent screen:**
+   - Open [Google Auth platform > Branding](https://console.cloud.google.com/auth/branding) and click "Get Started"
+   - Fill in the app name and support email, choose "External" as the audience, add a contact email, accept the policy and click "Create"
+   - Under [Audience](https://console.cloud.google.com/auth/audience) > "Test users", click "Add users" and add every Google account that will log in
+   - Under [Data Access](https://console.cloud.google.com/auth/scopes), click "Add or Remove Scopes", add `documents`, `spreadsheets`, `drive`, `gmail.modify` and `calendar.events`, and click "Save"
+5. **Create the client:**
+   - Under [Clients](https://console.cloud.google.com/auth/clients), click "Create Client"
+   - Choose the application type "Desktop app", name it and click "Create"
    - Copy the **Client ID** and **Client Secret**
+
+Google ends a login after 7 days while an External app's publishing status is "Testing". To stay logged in longer, publish the app under [Audience](https://console.cloud.google.com/auth/audience).
 
 </details>
 
