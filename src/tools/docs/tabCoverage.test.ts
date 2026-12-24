@@ -11,6 +11,11 @@ vi.mock('../../clients.js', () => ({
 
 const { register: readDocument } = await import('./readGoogleDoc.js');
 
+const { register: findAndReplace } = await import('./findAndReplace.js');
+const { register: applyTextStyle } = await import('./formatting/applyTextStyle.js');
+const { register: applyParagraphStyle } = await import('./formatting/applyParagraphStyle.js');
+const { register: listSmartChips } = await import('./listSmartChips.js');
+
 const log = { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() };
 
 /** Runs a tool and returns the texts it answers with, one per content block. */
@@ -42,5 +47,45 @@ describe('readDocument as plain text', () => {
         'table(tableRows(tableCells(content(paragraph(elements(textRun(content)))'
       );
     }
+  });
+});
+
+describe('a tabId the document does not have', () => {
+  const missing = /^Tab with ID "nope" not found in document\.$/;
+
+  beforeEach(() => {
+    get.mockResolvedValue({
+      data: { tabs: [{ tabProperties: { tabId: 't.0' }, documentTab: { body: { content: [] } } }] },
+    });
+  });
+
+  it('is refused by a tool that lists things', async () => {
+    await expect(run(listSmartChips, { tabId: 'nope' })).rejects.toThrow(missing);
+  });
+
+  it('is refused by the tools that look for text or a paragraph first', async () => {
+    const style = { bold: true };
+    await expect(
+      run(applyTextStyle, { tabId: 'nope', target: { textToFind: 'x' }, style })
+    ).rejects.toThrow(missing);
+    await expect(
+      run(applyParagraphStyle, {
+        tabId: 'nope',
+        target: { indexWithinParagraph: 3 },
+        style: { alignment: 'CENTER' },
+      })
+    ).rejects.toThrow(missing);
+    expect(batchUpdate).not.toHaveBeenCalled();
+  });
+
+  it('is named by findAndReplace, where Google only reports an internal error', async () => {
+    batchUpdate.mockRejectedValue(
+      Object.assign(new Error('Internal error encountered.'), { code: 500 })
+    );
+    const args = { findText: 'a', replaceText: 'b' };
+    await expect(run(findAndReplace, { ...args, tabId: 'nope' })).rejects.toThrow(missing);
+    await expect(run(findAndReplace, { ...args, tabId: 't.0' })).rejects.toThrow(
+      'Internal error encountered.'
+    );
   });
 });

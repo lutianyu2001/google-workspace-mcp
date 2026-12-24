@@ -1,5 +1,6 @@
 import { docs_v1 } from 'googleapis';
-import * as GDocsHelpers from '../../googleDocsApiHelpers.js';
+import { UserError } from 'fastmcp';
+import { getBodyContent } from '../../googleDocsApiHelpers.js';
 
 export interface ExtractedTableCell {
   rowIndex: number;
@@ -69,29 +70,6 @@ export interface ExtractedTableSnapshot {
   rowStyles: ExtractedTableRowStyle[];
   cellStyles: ExtractedTableCellStyle[];
   pinnedHeaderRowsCount: number;
-}
-
-function getContentSource(
-  doc: docs_v1.Schema$Document,
-  tabId?: string
-): docs_v1.Schema$StructuralElement[] {
-  if (tabId) {
-    const targetTab = GDocsHelpers.findTabById(doc, tabId);
-    if (!targetTab?.documentTab?.body?.content) {
-      return [];
-    }
-    return targetTab.documentTab.body.content;
-  }
-
-  if (doc.body?.content) {
-    return doc.body.content;
-  }
-
-  if (doc.tabs?.[0]?.documentTab?.body?.content) {
-    return doc.tabs[0].documentTab.body.content;
-  }
-
-  return [];
 }
 
 function extractParagraphText(paragraph?: docs_v1.Schema$Paragraph): string {
@@ -211,7 +189,7 @@ export function extractDocumentTables(
   doc: docs_v1.Schema$Document,
   tabId?: string
 ): ExtractedTable[] {
-  const content = getContentSource(doc, tabId);
+  const content = getBodyContent(doc, tabId);
   const tables: ExtractedTable[] = [];
   const tabKey = tabId ?? 'body';
 
@@ -254,12 +232,28 @@ export function extractDocumentTables(
   return tables;
 }
 
+/**
+ * A table ID names the tab it was listed from (table:<tabId>:<n>, or table:body:<n> when no tabId
+ * was given), so it is only found with the same tabId.
+ */
+function checkTableIdTab(tableId: string, tabId?: string): void {
+  const tabKey = /^table:(.+):\d+$/.exec(tableId)?.[1];
+  if (!tabKey || tabKey === (tabId ?? 'body')) return;
+  throw new UserError(
+    tabKey === 'body'
+      ? `Table "${tableId}" was listed without a tab ID, so it is in the first tab. Leave the tab ID out, or list the tables of tab "${tabId}" for their IDs.`
+      : `Table "${tableId}" is in tab "${tabKey}". Pass that as the tab ID.`
+  );
+}
+
 export function getTableById(
   doc: docs_v1.Schema$Document,
   tableId: string,
   tabId?: string
 ): ExtractedTable | null {
-  return extractDocumentTables(doc, tabId).find((table) => table.tableId === tableId) ?? null;
+  const tables = extractDocumentTables(doc, tabId);
+  checkTableIdTab(tableId, tabId);
+  return tables.find((table) => table.tableId === tableId) ?? null;
 }
 
 export function findTableNearestStartIndex(
@@ -280,7 +274,8 @@ export function extractTableSnapshot(
   tableId: string,
   tabId?: string
 ): ExtractedTableSnapshot | null {
-  const content = getContentSource(doc, tabId);
+  const content = getBodyContent(doc, tabId);
+  checkTableIdTab(tableId, tabId);
   const tabKey = tabId ?? 'body';
   let ordinal = 0;
 
@@ -351,7 +346,7 @@ export function findHeadings(
   headings: string[],
   tabId?: string
 ): ExtractedHeading[] {
-  const content = getContentSource(doc, tabId);
+  const content = getBodyContent(doc, tabId);
   const normalizedTargets = new Set(headings.map((heading) => heading.trim()));
   const tables = extractDocumentTables(doc, tabId);
   const results: ExtractedHeading[] = [];

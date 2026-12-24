@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { extractDocumentTables, findHeadings, getTableById } from './structureHelpers.js';
+import {
+  extractDocumentTables,
+  extractTableSnapshot,
+  findHeadings,
+  getTableById,
+} from './structureHelpers.js';
 
 // Shared tabbed-document fixture — represents the shape returned by
 // documents.get when includeTabsContent: true and a tabs field mask is used.
@@ -272,10 +277,15 @@ describe('structureHelpers — tabbed document path', () => {
     expect(tabBTables.find((t) => t.columnCount === 2)).toBeUndefined();
   });
 
-  it('getTableById returns null for an ID from a different tab', () => {
-    // table:tab-a:0 should not be found when querying tab-b
-    const result = getTableById(mockTabbedDocument, 'table:tab-a:0', 'tab-b');
-    expect(result).toBeNull();
+  it('getTableById says which tab an ID from another tab belongs to', () => {
+    expect(() => getTableById(mockTabbedDocument, 'table:tab-a:0', 'tab-b')).toThrow(
+      'Table "table:tab-a:0" is in tab "tab-a"'
+    );
+    expect(() => getTableById(mockTabbedDocument, 'table:tab-b:0')).toThrow('is in tab "tab-b"');
+    expect(() => getTableById(mockTabbedDocument, 'table:body:0', 'tab-b')).toThrow(
+      'listed without a tab ID'
+    );
+    expect(getTableById(mockTabbedDocument, 'table:tab-b:9', 'tab-b')).toBeNull();
   });
 
   it('getTableById finds the table when the correct tabId is provided', () => {
@@ -297,10 +307,11 @@ describe('structureHelpers — tabbed document path', () => {
     expect(sections).toHaveLength(0);
   });
 
-  it('extractDocumentTables returns empty array for an unknown tabId', () => {
-    // Before the fix, an unknown tabId would silently fall back to doc.body
-    // or throw. Now getContentSource returns [] for a missing tab.
-    const tables = extractDocumentTables(mockTabbedDocument, 'tab-does-not-exist');
-    expect(tables).toHaveLength(0);
+  it('refuses an unknown tabId instead of finding nothing', () => {
+    const missing = 'Tab with ID "nope" not found in document.';
+    expect(() => extractDocumentTables(mockTabbedDocument, 'nope')).toThrow(missing);
+    expect(() => findHeadings(mockTabbedDocument, ['Sprint Tasks'], 'nope')).toThrow(missing);
+    expect(() => getTableById(mockTabbedDocument, 'table:body:0', 'nope')).toThrow(missing);
+    expect(() => extractTableSnapshot(mockTabbedDocument, 'table:body:0', 'nope')).toThrow(missing);
   });
 });

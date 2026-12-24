@@ -83,6 +83,12 @@ export function register(server: FastMCP) {
         return base + '.';
       } catch (error: any) {
         log.error(`Error in findAndReplace for doc ${args.documentId}: ${error.message || error}`);
+        // Google answers a tab ID the document does not have with a bare "Internal error".
+        if (args.tabId && !(error instanceof UserError)) {
+          await GDocsHelpers.getDocumentTab(docs, args.documentId, args.tabId).catch((reason) => {
+            if (reason instanceof UserError) throw reason;
+          });
+        }
         toUserError(error, 'Failed to find and replace');
       }
     },

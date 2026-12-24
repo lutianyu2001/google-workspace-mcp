@@ -286,25 +286,7 @@ export async function findTextRange(
         : 'body(content(paragraph(elements(startIndex,endIndex,textRun(content))),table,sectionBreak,tableOfContents,startIndex,endIndex))',
     });
 
-    // Get body content from the correct tab or default
-    let bodyContent: any[] | undefined;
-    if (tabId) {
-      const targetTab = findTabById(res.data, tabId);
-      if (!targetTab) {
-        throw new UserError(`Tab with ID "${tabId}" not found in document.`);
-      }
-      if (!targetTab.documentTab?.body?.content) {
-        throw new UserError(`Tab "${tabId}" does not have content (may not be a document tab).`);
-      }
-      bodyContent = targetTab.documentTab.body.content;
-    } else {
-      bodyContent = res.data.body?.content;
-    }
-
-    if (!bodyContent) {
-      logger.warn(`No content found in document ${documentId}${tabId ? ` (tab: ${tabId})` : ''}`);
-      return null;
-    }
+    const bodyContent: any[] = getBodyContent(res.data, tabId);
 
     // More robust text collection and index tracking
     let fullText = '';
@@ -432,6 +414,7 @@ export async function findTextRange(
     logger.error(
       `Error finding text "${textToFind}" in doc ${documentId}: ${error.message || 'Unknown error'}`
     );
+    if (error instanceof UserError) throw error;
     if (error.code === 404)
       throw new UserError(`Document not found while searching text (ID: ${documentId}).`);
     if (error.code === 403)
@@ -646,25 +629,7 @@ export async function getParagraphRange(
         : 'body(content(startIndex,endIndex,paragraph,table,sectionBreak,tableOfContents))',
     });
 
-    // Get body content from the correct tab or default
-    let bodyContent: any[] | undefined;
-    if (tabId) {
-      const targetTab = findTabById(res.data, tabId);
-      if (!targetTab) {
-        throw new UserError(`Tab with ID "${tabId}" not found in document.`);
-      }
-      if (!targetTab.documentTab?.body?.content) {
-        throw new UserError(`Tab "${tabId}" does not have content (may not be a document tab).`);
-      }
-      bodyContent = targetTab.documentTab.body.content;
-    } else {
-      bodyContent = res.data.body?.content;
-    }
-
-    if (!bodyContent) {
-      logger.warn(`No content found in document ${documentId}${tabId ? ` (tab: ${tabId})` : ''}`);
-      return null;
-    }
+    const bodyContent: any[] = getBodyContent(res.data, tabId);
 
     // Find paragraph containing the index
     // We'll look at all structural elements recursively
@@ -728,6 +693,7 @@ export async function getParagraphRange(
     logger.error(
       `Error getting paragraph range for index ${indexWithin} in doc ${documentId}: ${error.message || 'Unknown error'}`
     );
+    if (error instanceof UserError) throw error;
     if (error.code === 404)
       throw new UserError(`Document not found while finding paragraph (ID: ${documentId}).`);
     if (error.code === 403)
@@ -1619,6 +1585,20 @@ export function findTabById(
   };
 
   return searchTabs(doc.tabs);
+}
+
+/**
+ * The body of the tab with the given ID or, without one, of the first tab, from a document read
+ * with or without includeTabsContent. Throws when the document has no tab with that ID.
+ */
+export function getBodyContent(
+  doc: docs_v1.Schema$Document,
+  tabId?: string
+): docs_v1.Schema$StructuralElement[] {
+  if (!tabId) return doc.body?.content ?? doc.tabs?.[0]?.documentTab?.body?.content ?? [];
+  const tab = findTabById(doc, tabId);
+  if (!tab) throw new UserError(`Tab with ID "${tabId}" not found in document.`);
+  return tab.documentTab?.body?.content ?? [];
 }
 
 /**
