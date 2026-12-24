@@ -36,6 +36,10 @@ export const TAB_FIELD_MASKS = {
 // Used to build conditional field masks: body fields for legacy (no tabId),
 // or buildTabsFieldMask(`documentTab(${...})`) when a tabId is provided.
 
+/** Text of paragraphs and table cells, without indices. */
+export const TEXT_BODY_FIELDS =
+  'body(content(paragraph(elements(textRun(content))),table(tableRows(tableCells(content(paragraph(elements(textRun(content))),table))))))';
+
 /** Minimal table index fields — rows/cells start+endIndex only. */
 export const TABLE_INDEX_BODY_FIELDS =
   'body(content(startIndex,endIndex,table(tableRows(tableCells(startIndex,endIndex)))))';

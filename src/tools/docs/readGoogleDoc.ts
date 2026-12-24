@@ -5,7 +5,7 @@ import { getDocsClient, getDriveClient } from '../../clients.js';
 import { DocumentIdParameter, NotImplementedError } from '../../types.js';
 import * as GDocsHelpers from '../../googleDocsApiHelpers.js';
 import { docsJsonToMarkdown } from '../../markdown-transformer/index.js';
-import { buildTabsFieldMask } from './tabFieldMasks.js';
+import { TEXT_BODY_FIELDS, buildTabsFieldMask } from './tabFieldMasks.js';
 
 export function register(server: FastMCP) {
   server.addTool({
@@ -58,14 +58,18 @@ export function register(server: FastMCP) {
         const fields =
           args.format === 'json' || args.format === 'markdown'
             ? '*' // Get everything for structure analysis
-            : 'body(content(paragraph(elements(textRun(content)))))'; // Just text content
+            : TEXT_BODY_FIELDS;
 
         const res = await docs.documents.get({
           documentId: args.documentId,
           includeTabsContent: needsTabsContent,
           suggestionsViewMode: args.suggestionsViewMode ?? 'PREVIEW_WITHOUT_SUGGESTIONS',
           fields: needsTabsContent
-            ? `title,documentId,${buildTabsFieldMask('documentTab(body,documentStyle,namedStyles,lists)')}`
+            ? `title,documentId,${buildTabsFieldMask(
+                args.format === 'json' || args.format === 'markdown'
+                  ? 'documentTab(body,documentStyle,namedStyles,lists)'
+                  : `documentTab(${TEXT_BODY_FIELDS})`
+              )}`
             : fields,
         });
         log.info(`Fetched doc: ${args.documentId}${args.tabId ? ` (tab: ${args.tabId})` : ''}`);
