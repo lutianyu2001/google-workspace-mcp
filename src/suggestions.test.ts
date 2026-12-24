@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
+  fetchDocSuggestions,
   validateSuggestModeRequests,
   describeCommentUpdateState,
   describeSuggestionResponses,
@@ -74,5 +75,44 @@ describe('describeSuggestionResponses', () => {
   it('returns empty string when nothing happened', () => {
     expect(describeSuggestionResponses([])).toBe('');
     expect(describeSuggestionResponses(undefined)).toBe('');
+  });
+});
+
+describe('fetchDocSuggestions without thread metadata', () => {
+  it('still finds suggestions in nested tabs and in headers', async () => {
+    const inserted = (id: string) => ({
+      content: [
+        {
+          paragraph: { elements: [{ textRun: { content: 'new', suggestedInsertionIds: [id] } }] },
+        },
+      ],
+    });
+    const data = {
+      tabs: [
+        {
+          tabProperties: { tabId: 't.0' },
+          documentTab: { body: { content: [] }, headers: { h: inserted('s.header') } },
+          childTabs: [
+            { tabProperties: { tabId: 't.1' }, documentTab: { body: inserted('s.nested') } },
+          ],
+        },
+      ],
+    };
+    const get = vi
+      .fn()
+      .mockRejectedValueOnce(
+        Object.assign(new Error('Invalid value for comments_view_mode'), { code: 400 })
+      )
+      .mockResolvedValueOnce({ data });
+
+    const { suggestions, previewDegraded } = await fetchDocSuggestions(
+      { documents: { get } } as any,
+      'doc1'
+    );
+    expect(previewDegraded).toBe(true);
+    expect([...suggestions].map(([id, s]) => [id, s.tabId])).toEqual([
+      ['s.header', 't.0'],
+      ['s.nested', 't.1'],
+    ]);
   });
 });

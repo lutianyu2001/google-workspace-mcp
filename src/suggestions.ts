@@ -272,6 +272,31 @@ export async function fetchDocSuggestions(
     throw error;
   }
 
+  const threads = doc?.suggestions;
+  if (!Array.isArray(threads)) {
+    return { suggestions: collectMarkersOnly(doc), previewDegraded: true };
+  }
+  const markers = collectDocumentMarkers(doc);
+  const out = new Map<string, CollectedSuggestion & { author?: string; createTime?: string }>();
+  for (const t of threads) {
+    if (t?.status !== 'OPEN' || typeof t?.suggestionId !== 'string') continue;
+    const m = markers.get(t.suggestionId);
+    const author =
+      t?.headPost?.author?.displayName ??
+      (t?.headPost?.author?.anonymous ? 'Anonymous' : undefined);
+    out.set(t.suggestionId, {
+      types: m ? [...m.types] : [],
+      textPreview: t?.summaryText ?? m?.textPreview ?? '',
+      tabId: m?.tabId,
+      author,
+      createTime: t?.headPost?.createTime,
+    });
+  }
+  return { suggestions: out, previewDegraded: false };
+}
+
+/** The suggestion markers of the whole document, nested tabs included. */
+function collectDocumentMarkers(doc: any) {
   const markers = new Map<string, { types: Set<string>; textPreview: string; tabId?: string }>();
   const collectContainer = (container: any, tabId?: string) => {
     collectMarkers(container, markers, tabId);
@@ -291,46 +316,12 @@ export async function fetchDocSuggestions(
     for (const child of tab?.childTabs ?? []) walkTabs(child);
   };
   for (const tab of doc?.tabs ?? []) walkTabs(tab);
-
-  const threads = doc?.suggestions;
-  if (!Array.isArray(threads)) {
-    // Markers only (threads absent in response).
-    const out = new Map();
-    for (const [sid, m] of markers) {
-      out.set(sid, { types: [...m.types], textPreview: m.textPreview, tabId: m.tabId });
-    }
-    return { suggestions: out, previewDegraded: true };
-  }
-  const out = new Map<string, CollectedSuggestion & { author?: string; createTime?: string }>();
-  for (const t of threads) {
-    if (t?.status !== 'OPEN' || typeof t?.suggestionId !== 'string') continue;
-    const m = markers.get(t.suggestionId);
-    const author =
-      t?.headPost?.author?.displayName ??
-      (t?.headPost?.author?.anonymous ? 'Anonymous' : undefined);
-    out.set(t.suggestionId, {
-      types: m ? [...m.types] : [],
-      textPreview: t?.summaryText ?? m?.textPreview ?? '',
-      tabId: m?.tabId,
-      author,
-      createTime: t?.headPost?.createTime,
-    });
-  }
-  return { suggestions: out, previewDegraded: false };
+  return markers;
 }
 
 function collectMarkersOnly(doc: any) {
-  const markers = new Map<string, { types: Set<string>; textPreview: string; tabId?: string }>();
-  const collectContainer = (container: any, tabId?: string) => {
-    collectMarkers(container, markers, tabId);
-    collectFromElements(container?.body?.content ?? [], markers, tabId);
-  };
-  collectContainer(doc);
-  for (const tab of doc?.tabs ?? []) {
-    if (tab?.documentTab) collectContainer(tab.documentTab, tab?.tabProperties?.tabId);
-  }
   const out = new Map<string, CollectedSuggestion & { author?: string; createTime?: string }>();
-  for (const [sid, m] of markers) {
+  for (const [sid, m] of collectDocumentMarkers(doc)) {
     out.set(sid, { types: [...m.types], textPreview: m.textPreview, tabId: m.tabId });
   }
   return out;
