@@ -228,7 +228,7 @@ for review instead of direct edits (requires Node 22+; `googleapis@184`).
 | `deleteSlideObjects`      | Delete slides or elements                                                                         |
 | `batchUpdatePresentation` | Send any other request of the Slides API as it is                                                 |
 
-To copy, move, rename, share, export or delete a presentation, use the Google Drive tools. `listComments` does not read the comments of a presentation.
+To copy, move, rename, share, export or delete a presentation, use the Google Drive tools. The comment tools above, all but `addComment`, take a presentation's ID too.
 
 ### Google Drive
 

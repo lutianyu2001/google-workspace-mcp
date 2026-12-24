@@ -1,7 +1,7 @@
 import type { FastMCP } from 'fastmcp';
 import { UserError } from 'fastmcp';
-import { google } from 'googleapis';
-import { getDocsClient, getDriveClient, getAuthClient } from '../../../clients.js';
+import { google, type drive_v3 } from 'googleapis';
+import { getAuthClient } from '../../../clients.js';
 import { DocumentIdParameter } from '../../../types.js';
 
 export function register(server: FastMCP) {
@@ -12,23 +12,25 @@ export function register(server: FastMCP) {
     parameters: DocumentIdParameter,
     execute: async (args, { log }) => {
       log.info(`Listing comments for document ${args.documentId}`);
-      const docsClient = await getDocsClient();
-      const driveClient = await getDriveClient();
 
       try {
-        // First get the document to have context
-        const doc = await docsClient.documents.get({ documentId: args.documentId });
-
-        // Use Drive API v3 with proper fields to get quoted content
         const authClient = await getAuthClient();
         const drive = google.drive({ version: 'v3', auth: authClient });
-        const response = await drive.comments.list({
-          fileId: args.documentId,
-          fields: 'comments(id,content,quotedFileContent,author,createdTime,resolved)',
-          pageSize: 100,
-        });
+        const found: drive_v3.Schema$Comment[] = [];
+        let pageToken: string | undefined;
+        do {
+          const { data }: { data: drive_v3.Schema$CommentList } = await drive.comments.list({
+            fileId: args.documentId,
+            fields:
+              'nextPageToken,comments(id,content,quotedFileContent,author,createdTime,modifiedTime,resolved,replies(id))',
+            pageSize: 100,
+            pageToken,
+          });
+          found.push(...(data.comments ?? []));
+          pageToken = data.nextPageToken ?? undefined;
+        } while (pageToken);
 
-        const comments = (response.data.comments || []).map((comment: any) => ({
+        const comments = found.map((comment) => ({
           id: comment.id,
           author: comment.author?.displayName || null,
           content: comment.content,
