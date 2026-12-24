@@ -7,6 +7,8 @@
 // Usage:
 //   @tianyulu/google-workspace-mcp          Start the MCP server (default)
 //   @tianyulu/google-workspace-mcp auth     Run the interactive OAuth flow
+//   @tianyulu/google-workspace-mcp auth editor            The same for the optional editor account
+//   @tianyulu/google-workspace-mcp auth editor --remove   Go back to one account
 //
 // Remote mode (env vars):
 //   MCP_TRANSPORT=httpStream           Use Streamable HTTP instead of stdio
@@ -39,10 +41,22 @@ const VERSION = packageJson.version;
 
 // --- Auth subcommand ---
 if (process.argv[2] === 'auth') {
-  const { runAuthFlow } = await import('./auth.js');
+  const { describeAccounts, removeEditor, runAuthFlow } = await import('./auth.js');
   try {
-    await runAuthFlow();
-    logger.info('Authorization complete. You can now start the MCP server.');
+    const args = process.argv.slice(3).join(' ');
+    if (args === 'editor --remove') {
+      logger.info(
+        (await removeEditor()) ? 'Editor account removed.' : 'No editor account to remove.'
+      );
+    } else if (args === '' || args === 'editor') {
+      await runAuthFlow(args === 'editor' ? 'editor' : 'main');
+      logger.info('Authorization complete. You can now start the MCP server.');
+    } else {
+      throw new Error(
+        `Unknown arguments "${args}". Use "auth", "auth editor" or "auth editor --remove".`
+      );
+    }
+    logger.info(await describeAccounts());
     process.exit(0);
   } catch (error: any) {
     logger.error('Authorization failed:', error.message || error);

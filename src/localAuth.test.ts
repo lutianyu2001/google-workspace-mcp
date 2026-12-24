@@ -37,6 +37,10 @@ vi.mock('./auth.js', () => ({
     return attempt;
   }),
   savedTokenModifiedAt: vi.fn(async () => tokenModifiedAt()),
+  savedEditor: () => null,
+  mainAccountEmail: async () => 'me@example.com',
+  describeAccounts: async () => 'One account is set up.',
+  removeEditor: async () => false,
 }));
 
 const {
@@ -74,6 +78,19 @@ function googleTool() {
     return 'the document';
   });
 }
+
+const tempDirs: string[] = [];
+
+/** Makes a directory that is removed after the test. */
+function tempDir(purpose: string): string {
+  const dir = mkdtempSync(path.join(tmpdir(), `gws-mcp-${purpose}-`));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
 
 beforeEach(() => {
   // Never the real terminal: a test run must not put its URLs on the clipboard.
@@ -192,7 +209,7 @@ describe('the clipboard', () => {
   });
 
   it('is reached with an OSC 52 sequence written to the terminal', () => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'gws-mcp-tty-'));
+    const dir = tempDir('tty');
     const terminal = path.join(dir, 'tty');
     const tmux = process.env.TMUX;
     delete process.env.TMUX;
@@ -202,7 +219,6 @@ describe('the clipboard', () => {
       if (tmux !== undefined) process.env.TMUX = tmux;
     }
     const written = readFileSync(terminal, 'utf8');
-    rmSync(dir, { recursive: true, force: true });
     const encoded = Buffer.from('https://example.com/a?b=c').toString('base64');
     expect(written).toBe(`\x1b]52;c;${encoded}\x07`);
   });
@@ -282,7 +298,7 @@ describe('completeAuthorization', () => {
 
 describe('the login command', () => {
   it('gets the URL in its environment, and its failure is reported with its output', async () => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'gws-login-'));
+    const dir = tempDir('login');
     const seen = path.join(dir, 'seen');
     process.env.GOOGLE_MCP_LOGIN_COMMAND =
       `printf '%s %s %s' "$GOOGLE_MCP_AUTH_URL" "$GOOGLE_MCP_AUTH_REDIRECT_URI" ` +
@@ -299,7 +315,7 @@ describe('the login command', () => {
   });
 
   it('runs once for an attempt, not once for each call', async () => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'gws-login-'));
+    const dir = tempDir('login');
     const runs = path.join(dir, 'runs');
     process.env.GOOGLE_MCP_LOGIN_COMMAND = `echo run >> '${runs}'`;
     const { call } = serverWithTool(googleTool());
@@ -311,7 +327,7 @@ describe('the login command', () => {
   });
 
   it('lets the call go through when the command saved an authorization itself', async () => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'gws-login-'));
+    const dir = tempDir('login');
     const token = path.join(dir, 'token.json');
     process.env.GOOGLE_MCP_LOGIN_COMMAND = `sleep 0.2; echo '{}' > '${token}'`;
     tokenModifiedAt = () => {

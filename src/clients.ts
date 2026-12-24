@@ -3,6 +3,7 @@ import { google, docs_v1, drive_v3, sheets_v4, script_v1, gmail_v1, calendar_v3 
 import { UserError } from 'fastmcp';
 import { OAuth2Client } from 'google-auth-library';
 import { authorize, AuthorizationRequiredError } from './auth.js';
+import { installEditorRouting } from './editorAccount.js';
 import { noteAuthorizationRequired, watchForRejectedGrant } from './localAuth.js';
 import { logger } from './logger.js';
 import { requestClients } from './remoteWrapper.js';
@@ -33,7 +34,11 @@ export async function initializeGoogleClient() {
     try {
       logger.info('Attempting to authorize Google API client...');
       const client = await authorize();
-      if (client instanceof OAuth2Client) watchForRejectedGrant(client);
+      // A service account's client is one too, but nobody authorizes it.
+      if (client instanceof OAuth2Client && !process.env.SERVICE_ACCOUNT_PATH) {
+        watchForRejectedGrant(client);
+        installEditorRouting(client);
+      }
       authClient = client;
       googleDocs = google.docs({ version: 'v1', auth: authClient });
       googleDrive = google.drive({ version: 'v3', auth: authClient });

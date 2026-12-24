@@ -3,6 +3,7 @@ import { UserError } from 'fastmcp';
 import { z } from 'zod';
 import { Readable } from 'node:stream';
 import { getDriveClient } from '../../clients.js';
+import { savedEditor } from '../../auth.js';
 
 export const MARKDOWN_MIME = 'text/markdown';
 
@@ -64,21 +65,42 @@ export function register(server: FastMCP) {
           mimeType: MARKDOWN_MIME,
         };
         if (args.parentFolderId) metadata.parents = [args.parentFolderId];
+        // With an editor account the file is created empty and filled in a request of its
+        // own: the main account creates it, and the content is the editor account's change.
+        const fillAfterwards = Boolean(args.content) && savedEditor() !== null;
         const response = await drive.files.create({
           requestBody: metadata,
-          ...(args.content !== undefined
+          ...(args.content !== undefined && !fillAfterwards
             ? { media: { mimeType: MARKDOWN_MIME, body: toStream(args.content) } }
             : {}),
           fields: 'id,name,mimeType,webViewLink',
           supportsAllDrives: true,
         });
         const file = response.data;
+        if (fillAfterwards) {
+          try {
+            await drive.files.update({
+              fileId: file.id!,
+              media: { mimeType: MARKDOWN_MIME, body: toStream(args.content!) },
+              fields: 'id',
+              supportsAllDrives: true,
+            });
+          } catch (contentError: any) {
+            throw new UserError(
+              `"${file.name}" was created (id: ${file.id}, url: ${file.webViewLink}) but writing ` +
+                'its content FAILED, so it is currently EMPTY. Write the content to this file ' +
+                'with updateMarkdownFile (do not create a new one). Underlying error: ' +
+                `${contentError?.message || contentError}`
+            );
+          }
+        }
         return JSON.stringify(
           { id: file.id, name: file.name, mimeType: file.mimeType, url: file.webViewLink },
           null,
           2
         );
       } catch (error: any) {
+        if (error instanceof UserError) throw error;
         log.error(`Error creating markdown file: ${error.message || error}`);
         if (error.code === 404)
           throw new UserError('Parent folder not found. Check the folder ID.');

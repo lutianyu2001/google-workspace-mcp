@@ -4,8 +4,9 @@
 // callback address. Nothing here reaches Google.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,10 +15,17 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const entry = path.resolve(here, '..', 'dist', 'index.js');
 
 let child: ChildProcessWithoutNullStreams | undefined;
+const tempDirs: string[] = [];
+
+/** Makes a directory that is removed after the test. */
+function tempDir(purpose: string): string {
+  const dir = mkdtempSync(path.join(tmpdir(), `gws-mcp-${purpose}-`));
+  tempDirs.push(dir);
+  return dir;
+}
 
 /** Starts the built server with an OAuth client but no saved authorization, and initializes it. */
-async function startServer(env: Record<string, string> = {}) {
-  const home = mkdtempSync(path.join(tmpdir(), 'gws-mcp-home-'));
+async function startServer(env: Record<string, string> = {}, home = tempDir('home')) {
   const started = spawn(process.execPath, [entry], {
     cwd: home,
     env: {
@@ -30,6 +38,7 @@ async function startServer(env: Record<string, string> = {}) {
       SERVICE_ACCOUNT_PATH: '',
       MCP_TRANSPORT: '',
       GOOGLE_MCP_LOGIN_COMMAND: '',
+      GOOGLE_MCP_PROFILE: '',
       LOG_LEVEL: 'error',
       ...env,
     },
@@ -84,9 +93,14 @@ async function startServer(env: Record<string, string> = {}) {
   return { request, callTool };
 }
 
-afterEach(() => {
-  child?.kill('SIGKILL');
+afterEach(async () => {
+  if (child && child.exitCode === null) {
+    const exited = once(child, 'exit');
+    child.kill('SIGKILL');
+    await exited;
+  }
   child = undefined;
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 describe.skipIf(!existsSync(entry))('authorization from inside the stdio server', () => {
@@ -143,7 +157,7 @@ describe.skipIf(!existsSync(entry))('authorization from inside the stdio server'
   }, 30_000);
 
   it('runs the login command with the URL when an attempt starts', async () => {
-    const seen = path.join(mkdtempSync(path.join(tmpdir(), 'gws-mcp-login-')), 'url');
+    const seen = path.join(tempDir('login'), 'url');
     const { callTool } = await startServer({
       GOOGLE_MCP_LOGIN_COMMAND: `printf %s "$GOOGLE_MCP_AUTH_URL" > '${seen}'`,
     });
@@ -152,5 +166,40 @@ describe.skipIf(!existsSync(entry))('authorization from inside the stdio server'
     expect(asked.isError).toBe(true);
     const url = asked.text.match(/https:\/\/accounts\.google\.com\/\S+/)![0];
     expect(readFileSync(seen, 'utf8')).toBe(url);
+  }, 30_000);
+
+  it('adds an editor account when asked, and removes it with the auth command', async () => {
+    const home = tempDir('home');
+    const config = path.join(home, '.config', 'google-docs-mcp');
+    const save = (file: string, email: string) =>
+      writeFileSync(path.join(config, file), JSON.stringify({ refresh_token: 'made-up', email }));
+    mkdirSync(config, { recursive: true });
+    save('token.json', 'me@example.com');
+    const { callTool } = await startServer({}, home);
+
+    const asked = await callTool('manageEditorAccount', { action: 'add' });
+    expect(asked.isError).toBe(false);
+    expect(asked.text).toContain('not as their own (me@example.com)');
+    expect(asked.text).toMatch(/https:\/\/accounts\.google\.com\/\S+/);
+
+    save('editor-token.json', 'ai@example.com');
+    const two = await callTool('manageEditorAccount', { action: 'status' });
+    expect(two.text).toContain('me@example.com reads, ai@example.com makes the changes');
+
+    const removal = spawnSync(process.execPath, [entry, 'auth', 'editor', '--remove'], {
+      env: {
+        ...process.env,
+        XDG_CONFIG_HOME: path.join(home, '.config'),
+        GOOGLE_MCP_PROFILE: '',
+        LOG_LEVEL: 'info',
+      },
+      input: '',
+      encoding: 'utf8',
+      timeout: 20_000,
+    });
+    expect(removal.status).toBe(0);
+    expect(removal.stderr).toContain('me@example.com reads and makes the changes');
+    const one = await callTool('manageEditorAccount', { action: 'status' });
+    expect(one.text).toContain('One account is set up');
   }, 30_000);
 });

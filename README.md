@@ -88,7 +88,7 @@ Your MCP client will prompt for Google sign-in on first connection. See [Remote 
 
 ## What Can It Do?
 
-Tools across Google Docs, Sheets, and Drive:
+Tools across Google Docs, Sheets, and Drive. The changes they make can go through [a separate account](#a-separate-account-for-changes), so that version history tells them from your own.
 
 ### Google Docs
 
@@ -466,6 +466,33 @@ The command finds the attempt in its environment:
 
 For example, `xdg-open "$GOOGLE_MCP_AUTH_URL"` opens the URL on the desktop of the machine the server runs on, and `curl -d "$GOOGLE_MCP_AUTH_URL" https://ntfy.sh/<TOPIC>` sends it to your phone. When the authorization completes while the tool call still waits, the call goes through; otherwise it is answered with the URL as above, and with the command's output when the command failed.
 
+### A Separate Account for Changes
+
+One account is enough. With an optional second one, the editor account, what the server changes carries that account's name in version history, comments, Drive activity and calendar events. Your own account does the reading.
+
+Like your own account, it only has to log in:
+
+|                           | In a conversation           | In a terminal                                             |
+| ------------------------- | --------------------------- | --------------------------------------------------------- |
+| Add, or switch to another | "Add an editor account"     | `npx @tianyulu/google-workspace-mcp auth editor`          |
+| Remove                    | "Remove the editor account" | `npx @tianyulu/google-workspace-mcp auth editor --remove` |
+
+Log in to your own account first. Give the second one a name you will recognize in version history. If your OAuth consent screen is in testing, add the second address as a test user. The login holds for this machine; on another one, log in there too.
+
+| Action                                                           | Account                                     |
+| ---------------------------------------------------------------- | ------------------------------------------- |
+| Reading, and everything in Gmail                                 | Yours                                       |
+| Creating or copying a file                                       | Yours, so that you own it                   |
+| Content (also of new files), comments, renaming, moving, sharing | Editor                                      |
+| Calendar events                                                  | Editor, once the calendar is shared with it |
+| Deleting a file you own                                          | Yours                                       |
+
+- **Files:** a file the editor account cannot edit is first shared with it, without a notification email. Others with access to the file can see that account in its sharing settings. Folders are never shared automatically.
+- **Calendar:** share it with the editor account in Google Calendar, with the permission "Make changes to events".
+- **Exceptions:** a change the editor account cannot make is made by yours, and the answer says so and why.
+
+Works only with the local (stdio) server and OAuth. Files and calendars stay shared after the account is removed.
+
 ### Service Account (Enterprise)
 
 For Google Workspace with domain-wide delegation:
@@ -492,7 +519,7 @@ For Google Workspace with domain-wide delegation:
 
 ### Token Storage
 
-OAuth refresh tokens are stored in `~/.config/google-docs-mcp/token.json` (respects `XDG_CONFIG_HOME`). OAuth client IDs and client secrets are not stored in the token file. To re-authorize, run the `auth` command again or delete the token file.
+OAuth refresh tokens are stored in `~/.config/google-docs-mcp/token.json` (respects `XDG_CONFIG_HOME`). That of the editor account is in `editor-token.json` beside it. OAuth client IDs and client secrets are not stored in the token file. To re-authorize, run the `auth` command again or delete the token file.
 
 ### Multiple Google Accounts
 

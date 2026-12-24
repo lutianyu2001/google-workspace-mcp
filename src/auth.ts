@@ -3,7 +3,7 @@ import { google } from 'googleapis';
 import { OAuth2Client } from 'google-auth-library';
 import { JWT } from 'google-auth-library';
 import * as fs from 'fs/promises';
-import { existsSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import * as http from 'http';
@@ -43,8 +43,14 @@ function getConfigDir(): string {
   return profile ? path.join(baseDir, profile) : baseDir;
 }
 
-function getTokenPath(): string {
-  return path.join(getConfigDir(), 'token.json');
+/**
+ * The Google accounts the server works with. `main` is the user's own; `editor`
+ * is the optional second one that makes the changes (editorAccount.ts).
+ */
+export type AccountName = 'main' | 'editor';
+
+function getTokenPath(account: AccountName): string {
+  return path.join(getConfigDir(), account === 'main' ? 'token.json' : 'editor-token.json');
 }
 
 // ---------------------------------------------------------------------------
@@ -58,6 +64,15 @@ const SCOPES = [
   'https://www.googleapis.com/auth/script.external_request',
   'https://www.googleapis.com/auth/script.projects',
   'https://www.googleapis.com/auth/gmail.modify',
+  'https://www.googleapis.com/auth/calendar.events',
+];
+
+/** The editor account changes files and events; mail is always the user's own. */
+const EDITOR_SCOPES = [
+  'https://www.googleapis.com/auth/documents',
+  'https://www.googleapis.com/auth/drive',
+  'https://www.googleapis.com/auth/spreadsheets',
+  'https://www.googleapis.com/auth/script.projects',
   'https://www.googleapis.com/auth/calendar.events',
 ];
 
@@ -322,9 +337,9 @@ async function authorizeWithServiceAccount(): Promise<JWT> {
 // Token persistence (XDG path)
 // ---------------------------------------------------------------------------
 
-async function loadSavedCredentialsIfExist(): Promise<OAuth2Client | null> {
+async function loadSavedCredentialsIfExist(account: AccountName): Promise<OAuth2Client | null> {
   try {
-    const tokenPath = getTokenPath();
+    const tokenPath = getTokenPath(account);
     const content = await fs.readFile(tokenPath, 'utf8');
     const credentials = sanitizeStoredTokenCredentials(JSON.parse(content));
     const { client_secret, client_id } = await loadClientSecrets();
@@ -336,11 +351,19 @@ async function loadSavedCredentialsIfExist(): Promise<OAuth2Client | null> {
   }
 }
 
-async function saveCredentials(client: OAuth2Client): Promise<void> {
+async function saveCredentials(
+  client: OAuth2Client,
+  account: AccountName,
+  email: string | null
+): Promise<void> {
   const configDir = getConfigDir();
   await fs.mkdir(configDir, { recursive: true, mode: 0o700 });
-  const tokenPath = getTokenPath();
-  const payload = JSON.stringify(createStoredTokenPayload(client.credentials), null, 2);
+  const tokenPath = getTokenPath(account);
+  const payload = JSON.stringify(
+    { ...createStoredTokenPayload(client.credentials), ...(email ? { email } : {}) },
+    null,
+    2
+  );
   await fs.writeFile(tokenPath, payload, { mode: 0o600 });
   logger.info('Token stored to', tokenPath);
 }
@@ -348,6 +371,86 @@ async function saveCredentials(client: OAuth2Client): Promise<void> {
 // ---------------------------------------------------------------------------
 // OAuth browser flow
 // ---------------------------------------------------------------------------
+
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+}
+
+/** The email address of the Google account a client is authorized as. */
+export async function accountEmailOf(client: OAuth2Client): Promise<string> {
+  const about = await google
+    .drive({ version: 'v3', auth: client })
+    .about.get({ fields: 'user(emailAddress)' });
+  const email = about.data.user?.emailAddress?.toLowerCase();
+  if (!email) throw new Error('Google did not report the address of the authorized account.');
+  return email;
+}
+
+/**
+ * The editor account as saved on this machine, or null when there is none and the
+ * main account makes the changes itself. It is looked up each time it matters, so
+ * that a running server follows an account added or removed anywhere else.
+ */
+export interface SavedEditor {
+  /** Its address; null when the file cannot be used and the account has to authorize again. */
+  email: string | null;
+  /** Differs once another authorization was saved. */
+  version: string;
+}
+
+export function savedEditor(): SavedEditor | null {
+  let content: string;
+  try {
+    content = readFileSync(getTokenPath('editor'), 'utf8');
+  } catch (error: any) {
+    // A file that is there but cannot be read still means that there are two accounts:
+    // changes must not go under the user's name without a word.
+    return error.code === 'ENOENT' ? null : { email: null, version: '' };
+  }
+  return { email: savedEmail(content), version: content };
+}
+
+function savedEmail(tokenFile: string): string | null {
+  try {
+    const { email } = JSON.parse(tokenFile);
+    return typeof email === 'string' && email ? email : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The address of the main account: as saved with its authorization, or from Google. */
+export async function mainAccountEmail(): Promise<string> {
+  const content = await fs.readFile(getTokenPath('main'), 'utf8').catch(() => '');
+  const saved = savedEmail(content);
+  if (saved) return saved;
+  const client = await loadSavedCredentialsIfExist('main');
+  if (!client) throw new Error('The main account has not been authorized yet.');
+  return accountEmailOf(client);
+}
+
+/** Says which accounts the server works with, and what each does. */
+export async function describeAccounts(): Promise<string> {
+  const editor = savedEditor();
+  const main = await mainAccountEmail().catch(() => 'the main account');
+  return editor
+    ? `Two accounts are set up: ${main} reads, ${editor.email ?? 'the editor account'} makes the changes.`
+    : `One account is set up: ${main} reads and makes the changes.`;
+}
+
+/**
+ * Removes the editor account from this machine. Returns whether there was one. Its
+ * grant is not revoked at Google: that would sign it out on other machines too.
+ */
+export async function removeEditor(): Promise<boolean> {
+  try {
+    await fs.unlink(getTokenPath('editor'));
+    return true;
+  } catch (error: any) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
+}
 
 /**
  * Thrown by authorize() when the server has an OAuth client but no saved
@@ -386,8 +489,23 @@ export interface PendingAuthorization {
  * machine) or through submitCode (a browser elsewhere, whose callback address the
  * user pastes back). The attempt ends by itself after timeoutMs.
  */
-export async function beginAuthorization(timeoutMs: number): Promise<PendingAuthorization> {
+export async function beginAuthorization(
+  timeoutMs: number,
+  account: AccountName = 'main'
+): Promise<PendingAuthorization> {
   const { client_secret, client_id } = await loadClientSecrets();
+  // The account this authorization must not come from.
+  let otherEmail: string | null = null;
+  if (account === 'main') {
+    otherEmail = savedEditor()?.email ?? null;
+  } else {
+    otherEmail = await mainAccountEmail().catch((error: any) => {
+      throw new Error(
+        'The main account has to be authorized before the editor account, so that the two can ' +
+          `be told apart: ${error?.message || error}`
+      );
+    });
+  }
 
   // Start a temporary local server to receive the OAuth callback
   const server = http.createServer();
@@ -407,8 +525,9 @@ export async function beginAuthorization(timeoutMs: number): Promise<PendingAuth
   // SCOPES would appear to do nothing at all.
   const authorizeUrl = oAuth2Client.generateAuthUrl({
     access_type: 'offline',
-    prompt: 'consent',
-    scope: SCOPES.join(' '),
+    // With two accounts, always let the user choose which one approves.
+    prompt: otherEmail ? 'select_account consent' : 'consent',
+    scope: (account === 'editor' ? EDITOR_SCOPES : SCOPES).join(' '),
     state,
   });
 
@@ -430,6 +549,20 @@ export async function beginAuthorization(timeoutMs: number): Promise<PendingAuth
     timeoutMs
   );
 
+  // The browser is answered once the outcome is known: the account may be the wrong one.
+  const waitingPages: http.ServerResponse[] = [];
+  const answerPages = (title: string, text: string) =>
+    Promise.all(
+      waitingPages.splice(0).map(
+        (res) =>
+          new Promise<void>((resolve) => {
+            setTimeout(resolve, 1000).unref();
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', Connection: 'close' });
+            res.end(`<h1>${title}</h1><p>${escapeHtml(text)}</p>`, () => resolve());
+          })
+      )
+    );
+
   server.on('request', (req, res) => {
     const url = new URL(req.url!, `http://localhost:${port}`);
     const authCode = url.searchParams.get('code');
@@ -450,13 +583,12 @@ export async function beginAuthorization(timeoutMs: number): Promise<PendingAuth
     }
 
     if (authCode) {
-      res.writeHead(200, { 'Content-Type': 'text/html' });
-      res.end('<h1>Authorization successful!</h1><p>You can close this tab.</p>');
+      waitingPages.push(res);
       submitCode(authCode);
     }
   });
 
-  const done = (async () => {
+  const exchange = async () => {
     let code: string;
     try {
       code = await codeArrived;
@@ -477,9 +609,36 @@ export async function beginAuthorization(timeoutMs: number): Promise<PendingAuth
           'https://myaccount.google.com/permissions and run the auth flow again.'
       );
     }
-    await saveCredentials(oAuth2Client);
+    const email = await accountEmailOf(oAuth2Client).catch((error) => {
+      // With one account the address is only for display.
+      if (otherEmail) throw error;
+      return null;
+    });
+    if (otherEmail && email === otherEmail) {
+      throw new Error(
+        `${email} is already the ${account === 'editor' ? 'main' : 'editor'} account, so nothing ` +
+          'was saved. Start again and choose the other account in the browser.'
+      );
+    }
+    await saveCredentials(oAuth2Client, account, email);
     logger.info(`Authentication successful! Granted scopes: ${tokens.scope ?? '(not reported)'}`);
     return oAuth2Client;
+  };
+
+  const done = (async () => {
+    try {
+      const client = await exchange();
+      if (waitingPages.length > 0) {
+        await answerPages(
+          'Authorization successful!',
+          `${await describeAccounts()} You can close this tab.`
+        );
+      }
+      return client;
+    } catch (error: any) {
+      await answerPages('Authorization failed', error?.message || String(error));
+      throw error;
+    }
   })();
   // Whoever started the attempt may look at `done` only later.
   done.catch(() => {});
@@ -501,8 +660,8 @@ export async function beginAuthorization(timeoutMs: number): Promise<PendingAuth
  * may instead paste the address the browser ended on (for a browser on another
  * device; see authPrompt.ts) and copy the URL with c.
  */
-async function authenticate(interactive = false): Promise<OAuth2Client> {
-  const pending = await beginAuthorization(5 * 60 * 1000);
+async function authenticate(interactive: boolean, account: AccountName): Promise<OAuth2Client> {
+  const pending = await beginAuthorization(5 * 60 * 1000, account);
   const stopPrompt = new AbortController();
   if (interactive) {
     promptForCallbackCode({
@@ -527,9 +686,9 @@ async function authenticate(interactive = false): Promise<OAuth2Client> {
  * when there is none. Lets the server notice an authorization made outside it
  * (the `auth` subcommand in a terminal, a login command).
  */
-export async function savedTokenModifiedAt(): Promise<number | null> {
+export async function savedTokenModifiedAt(account: AccountName = 'main'): Promise<number | null> {
   try {
-    return (await fs.stat(getTokenPath())).mtimeMs;
+    return (await fs.stat(getTokenPath(account))).mtimeMs;
   } catch {
     return null;
   }
@@ -557,7 +716,7 @@ export async function authorize(): Promise<OAuth2Client | JWT> {
   }
 
   logger.info('Attempting OAuth 2.0 authentication...');
-  const client = await loadSavedCredentialsIfExist();
+  const client = await loadSavedCredentialsIfExist('main');
   if (client) {
     logger.info('Using saved credentials.');
     return client;
@@ -567,10 +726,18 @@ export async function authorize(): Promise<OAuth2Client | JWT> {
   throw new AuthorizationRequiredError('this server has no saved Google authorization');
 }
 
+/** The client of the editor account, from its saved authorization. */
+export async function authorizeEditor(): Promise<OAuth2Client> {
+  const client = savedEditor()?.email ? await loadSavedCredentialsIfExist('editor') : null;
+  if (client) return client;
+  await loadClientSecrets();
+  throw new AuthorizationRequiredError('the saved authorization of the editor account is unusable');
+}
+
 /**
  * Forces the interactive OAuth browser flow, ignoring any saved token.
  * Used by the `auth` CLI subcommand to let users (re-)authorize.
  */
-export async function runAuthFlow(): Promise<void> {
-  await authenticate(canPrompt());
+export async function runAuthFlow(account: AccountName = 'main'): Promise<void> {
+  await authenticate(canPrompt(), account);
 }
